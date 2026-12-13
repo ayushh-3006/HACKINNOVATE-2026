@@ -14,6 +14,7 @@ import {
   getTokenByIdController,
   skipTokenController,
 } from "../src/controllers/token.controller.js";
+import type { AuthenticatedStaff } from "../src/middleware/auth.js";
 import * as queueService from "../src/services/queue.service.js";
 import { getIndiaQueueDateString } from "../src/utils/queueDate.js";
 import { counterIdQueueParamSchema } from "../src/validators/queue.validator.js";
@@ -70,9 +71,13 @@ async function requestJson<T = unknown>(
   return { status: res.status, body };
 }
 
-function buildAuthenticatedTestApp() {
+function buildAuthenticatedTestApp(getActor: () => AuthenticatedStaff) {
   const testApp = express();
   testApp.use(express.json());
+  testApp.use((req, _res, next) => {
+    req.staff = getActor();
+    next();
+  });
 
   testApp.post(
     "/api/tokens",
@@ -126,7 +131,8 @@ describe("QueueFlow Milestone 4: Queue Engine", () => {
   let counter1Id: string;
   let counter2Id: string;
   let staffId: string;
-  let staffClerkUserId: string;
+  let staffActor: AuthenticatedStaff;
+  let adminActor: AuthenticatedStaff;
 
   before(async () => {
     realServer = app.listen(0);
@@ -136,7 +142,7 @@ describe("QueueFlow Milestone 4: Queue Engine", () => {
     }
     realBaseUrl = `http://127.0.0.1:${realAddr.port}`;
 
-    const authedApp = buildAuthenticatedTestApp();
+    const authedApp = buildAuthenticatedTestApp(() => adminActor);
     testServer = authedApp.listen(0);
     const testAddr = testServer.address();
     if (!testAddr || typeof testAddr === "string") {
@@ -146,15 +152,24 @@ describe("QueueFlow Milestone 4: Queue Engine", () => {
 
     const suffix = Date.now();
     const baseNum = 70000 + (suffix % 9000);
-    staffClerkUserId = `clerk_queue_staff_${suffix}`;
+    const staffClerkUserId = `clerk_queue_staff_${suffix}`;
 
-    const [staff, service] = await Promise.all([
+    const [staff, adminStaff, service] = await Promise.all([
       prisma.staff.create({
         data: {
           clerkUserId: staffClerkUserId,
           name: "Queue Engine Staff",
           email: `queue-staff-${suffix}@queueflow.test`,
           role: "STAFF",
+          isActive: true,
+        },
+      }),
+      prisma.staff.create({
+        data: {
+          clerkUserId: `clerk_queue_admin_${suffix}`,
+          name: "Queue Engine Admin",
+          email: `queue-admin-${suffix}@queueflow.test`,
+          role: "ADMIN",
           isActive: true,
         },
       }),
@@ -168,8 +183,24 @@ describe("QueueFlow Milestone 4: Queue Engine", () => {
     ]);
 
     staffId = staff.id;
+    staffActor = {
+      id: staff.id,
+      clerkUserId: staff.clerkUserId,
+      name: staff.name,
+      email: staff.email,
+      role: staff.role,
+      isActive: staff.isActive,
+    };
+    adminActor = {
+      id: adminStaff.id,
+      clerkUserId: adminStaff.clerkUserId,
+      name: adminStaff.name,
+      email: adminStaff.email,
+      role: adminStaff.role,
+      isActive: adminStaff.isActive,
+    };
     serviceId = service.id;
-    createdStaffIds.push(staff.id);
+    createdStaffIds.push(staff.id, adminStaff.id);
     createdServiceIds.push(service.id);
 
     const [c1, c2] = await Promise.all([
@@ -305,8 +336,8 @@ describe("QueueFlow Milestone 4: Queue Engine", () => {
     });
     assert.equal(completeWaiting.status, 409);
 
-    // Call Next with mapped staff clerkUserId -> picks oldest WAITING token (t1)
-    const called1 = await queueService.callNextToken(counter1Id, staffClerkUserId);
+    // Call Next with mapped staff actor -> picks oldest WAITING token (t1)
+    const called1 = await queueService.callNextToken(counter1Id, staffActor);
     assert.equal(called1.id, t1Id);
     assert.equal(called1.status, "CALLED");
     assert.ok(called1.calledAt);

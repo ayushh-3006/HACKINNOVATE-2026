@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
-import { getAuthenticatedClerkUserId } from "../middleware/auth.js";
 import * as queueService from "../services/queue.service.js";
+import { AppError } from "../utils/AppError.js";
 
 export async function callNextTokenController(
   req: Request<{ counterId: string }>,
@@ -8,8 +8,10 @@ export async function callNextTokenController(
   next: NextFunction
 ): Promise<void> {
   try {
-    const clerkUserId = getAuthenticatedClerkUserId(req);
-    const token = await queueService.callNextToken(req.params.counterId, clerkUserId);
+    if (!req.staff) {
+      throw new AppError("Staff authentication required", 403, "STAFF_NOT_REGISTERED");
+    }
+    const token = await queueService.callNextToken(req.params.counterId, req.staff);
     res.status(200).json({ success: true, data: token });
   } catch (err) {
     next(err);

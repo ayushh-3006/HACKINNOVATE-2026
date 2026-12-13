@@ -15,7 +15,7 @@ function createPrismaClient(): PrismaClient | null {
 
   pool = new Pool({
     connectionString: env.DATABASE_URL,
-    connectionTimeoutMillis: DB_HEALTH_TIMEOUT_MS,
+    connectionTimeoutMillis: 10000,
   });
 
   const adapter = new PrismaPg(pool);

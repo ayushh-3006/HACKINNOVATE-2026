@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { getPrismaClient } from "../config/database.js";
+import type { AuthenticatedStaff } from "../middleware/auth.js";
 import { AppError } from "../utils/AppError.js";
 import {
   formatQueueDate,
@@ -23,6 +24,7 @@ interface LockedCounterRow {
   name: string;
   counterNumber: number;
   serviceId: string;
+  assignedStaffId: string | null;
   averageServiceMinutes: number;
   isActive: boolean;
 }
@@ -30,20 +32,24 @@ interface LockedCounterRow {
 interface LockedTokenRow {
   id: string;
   status: "WAITING" | "CALLED" | "COMPLETED" | "SKIPPED";
+  counterId: string;
 }
 
-async function resolveStaffId(
-  tx: Prisma.TransactionClient,
-  clerkUserId?: string | null
-): Promise<string | null> {
-  if (!clerkUserId) {
-    return null;
+function assertCounterAuthorization(
+  actor: AuthenticatedStaff,
+  counter: { assignedStaffId: string | null; isActive: boolean }
+): void {
+  if (actor.role !== "ADMIN" && counter.assignedStaffId !== actor.id) {
+    throw new AppError(
+      "You are not authorized to operate this counter",
+      403,
+      "COUNTER_ACCESS_DENIED"
+    );
   }
-  const staff = await tx.staff.findUnique({
-    where: { clerkUserId },
-    select: { id: true },
-  });
-  return staff?.id ?? null;
+
+  if (!counter.isActive) {
+    throw new AppError("Cannot operate an inactive counter", 400, "COUNTER_INACTIVE");
+  }
 }
 
 export interface QueueDateOptions {
@@ -52,7 +58,7 @@ export interface QueueDateOptions {
 
 export async function callNextToken(
   counterId: string,
-  clerkUserId?: string | null,
+  actor: AuthenticatedStaff,
   options?: QueueDateOptions
 ) {
   const prisma = getPrismaClient();
@@ -64,7 +70,7 @@ export async function callNextToken(
       async (tx) => {
         // Lock the counter row first to serialize concurrent Call Next requests per counter.
         const lockedCounters = await tx.$queryRaw<LockedCounterRow[]>`
-          SELECT "id", "name", "counterNumber", "serviceId", "averageServiceMinutes", "isActive"
+          SELECT "id", "name", "counterNumber", "serviceId", "assignedStaffId", "averageServiceMinutes", "isActive"
           FROM "Counter"
           WHERE "id" = ${counterId}
           FOR UPDATE
@@ -74,13 +80,8 @@ export async function callNextToken(
         if (!counter) {
           throw new AppError("Counter not found", 404, "COUNTER_NOT_FOUND");
         }
-        if (!counter.isActive) {
-          throw new AppError(
-            "Cannot call next token for an inactive counter",
-            400,
-            "COUNTER_INACTIVE"
-          );
-        }
+
+        assertCounterAuthorization(actor, counter);
 
         const existingCalled = await tx.token.findFirst({
           where: {
@@ -135,13 +136,12 @@ export async function callNextToken(
           throw new AppError("Token state changed concurrently", 409, "CONCURRENT_MODIFICATION");
         }
 
-        const changedByStaffId = await resolveStaffId(tx, clerkUserId);
         await tx.tokenEvent.create({
           data: {
             tokenId: candidate.id,
             previousStatus: "WAITING",
             newStatus: "CALLED",
-            changedByStaffId,
+            changedByStaffId: actor.id,
           },
         });
 
@@ -155,7 +155,7 @@ export async function callNextToken(
           queueDate: formatQueueDate(token.queueDate),
         };
       },
-      { timeout: 10000 }
+      { maxWait: 10000, timeout: 15000 }
     );
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
@@ -169,13 +169,13 @@ export async function callNextToken(
   }
 }
 
-export async function completeToken(tokenId: string, clerkUserId?: string | null) {
+export async function completeToken(tokenId: string, actor: AuthenticatedStaff) {
   const prisma = getPrismaClient();
 
   return prisma.$transaction(
     async (tx) => {
       const lockedTokens = await tx.$queryRaw<LockedTokenRow[]>`
-        SELECT "id", "status"
+        SELECT "id", "status", "counterId"
         FROM "Token"
         WHERE "id" = ${tokenId}
         FOR UPDATE
@@ -185,6 +185,16 @@ export async function completeToken(tokenId: string, clerkUserId?: string | null
       if (!existing) {
         throw new AppError("Token not found", 404, "TOKEN_NOT_FOUND");
       }
+
+      const counter = await tx.counter.findUnique({
+        where: { id: existing.counterId },
+        select: { id: true, assignedStaffId: true, isActive: true },
+      });
+      if (!counter) {
+        throw new AppError("Counter not found", 404, "COUNTER_NOT_FOUND");
+      }
+
+      assertCounterAuthorization(actor, counter);
 
       if (existing.status !== "CALLED") {
         throw new AppError(
@@ -198,6 +208,7 @@ export async function completeToken(tokenId: string, clerkUserId?: string | null
       const updated = await tx.token.updateMany({
         where: {
           id: tokenId,
+          counterId: counter.id,
           status: "CALLED",
         },
         data: {
@@ -210,13 +221,12 @@ export async function completeToken(tokenId: string, clerkUserId?: string | null
         throw new AppError("Token state changed concurrently", 409, "INVALID_STATUS_TRANSITION");
       }
 
-      const changedByStaffId = await resolveStaffId(tx, clerkUserId);
       await tx.tokenEvent.create({
         data: {
           tokenId,
           previousStatus: "CALLED",
           newStatus: "COMPLETED",
-          changedByStaffId,
+          changedByStaffId: actor.id,
         },
       });
 
@@ -230,17 +240,17 @@ export async function completeToken(tokenId: string, clerkUserId?: string | null
         queueDate: formatQueueDate(token.queueDate),
       };
     },
-    { timeout: 10000 }
+    { maxWait: 10000, timeout: 15000 }
   );
 }
 
-export async function skipToken(tokenId: string, clerkUserId?: string | null) {
+export async function skipToken(tokenId: string, actor: AuthenticatedStaff) {
   const prisma = getPrismaClient();
 
   return prisma.$transaction(
     async (tx) => {
       const lockedTokens = await tx.$queryRaw<LockedTokenRow[]>`
-        SELECT "id", "status"
+        SELECT "id", "status", "counterId"
         FROM "Token"
         WHERE "id" = ${tokenId}
         FOR UPDATE
@@ -250,6 +260,16 @@ export async function skipToken(tokenId: string, clerkUserId?: string | null) {
       if (!existing) {
         throw new AppError("Token not found", 404, "TOKEN_NOT_FOUND");
       }
+
+      const counter = await tx.counter.findUnique({
+        where: { id: existing.counterId },
+        select: { id: true, assignedStaffId: true, isActive: true },
+      });
+      if (!counter) {
+        throw new AppError("Counter not found", 404, "COUNTER_NOT_FOUND");
+      }
+
+      assertCounterAuthorization(actor, counter);
 
       if (existing.status !== "CALLED") {
         throw new AppError(
@@ -262,6 +282,7 @@ export async function skipToken(tokenId: string, clerkUserId?: string | null) {
       const updated = await tx.token.updateMany({
         where: {
           id: tokenId,
+          counterId: counter.id,
           status: "CALLED",
         },
         data: {
@@ -273,13 +294,12 @@ export async function skipToken(tokenId: string, clerkUserId?: string | null) {
         throw new AppError("Token state changed concurrently", 409, "INVALID_STATUS_TRANSITION");
       }
 
-      const changedByStaffId = await resolveStaffId(tx, clerkUserId);
       await tx.tokenEvent.create({
         data: {
           tokenId,
           previousStatus: "CALLED",
           newStatus: "SKIPPED",
-          changedByStaffId,
+          changedByStaffId: actor.id,
         },
       });
 
@@ -293,7 +313,7 @@ export async function skipToken(tokenId: string, clerkUserId?: string | null) {
         queueDate: formatQueueDate(token.queueDate),
       };
     },
-    { timeout: 10000 }
+    { maxWait: 10000, timeout: 15000 }
   );
 }
 

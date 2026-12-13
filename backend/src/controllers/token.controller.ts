@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
-import { getAuthenticatedClerkUserId } from "../middleware/auth.js";
 import * as queueService from "../services/queue.service.js";
 import * as tokenService from "../services/token.service.js";
+import { AppError } from "../utils/AppError.js";
 import type { CreateTokenInput } from "../validators/token.validator.js";
 
 export async function createTokenController(
@@ -36,8 +36,10 @@ export async function completeTokenController(
   next: NextFunction
 ): Promise<void> {
   try {
-    const clerkUserId = getAuthenticatedClerkUserId(req);
-    const token = await queueService.completeToken(req.params.id, clerkUserId);
+    if (!req.staff) {
+      throw new AppError("Staff authentication required", 403, "STAFF_NOT_REGISTERED");
+    }
+    const token = await queueService.completeToken(req.params.id, req.staff);
     res.status(200).json({ success: true, data: token });
   } catch (err) {
     next(err);
@@ -50,9 +52,24 @@ export async function skipTokenController(
   next: NextFunction
 ): Promise<void> {
   try {
-    const clerkUserId = getAuthenticatedClerkUserId(req);
-    const token = await queueService.skipToken(req.params.id, clerkUserId);
+    if (!req.staff) {
+      throw new AppError("Staff authentication required", 403, "STAFF_NOT_REGISTERED");
+    }
+    const token = await queueService.skipToken(req.params.id, req.staff);
     res.status(200).json({ success: true, data: token });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getTokenHistoryController(
+  req: Request<{ id: string }>,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const history = await tokenService.getTokenHistory(req.params.id);
+    res.status(200).json({ success: true, data: history });
   } catch (err) {
     next(err);
   }

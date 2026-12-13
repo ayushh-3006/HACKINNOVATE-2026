@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.PUBLIC_TOKEN_SELECT = void 0;
 exports.bookToken = bookToken;
 exports.getPublicTokenById = getPublicTokenById;
+exports.getTokenHistory = getTokenHistory;
 const node_crypto_1 = require("node:crypto");
 const database_js_1 = require("../config/database.js");
 const AppError_js_1 = require("../utils/AppError.js");
@@ -140,7 +141,7 @@ async function bookToken(input, options) {
             },
             createdAt: createdToken.createdAt,
         };
-    }, { timeout: 10000 });
+    }, { maxWait: 10000, timeout: 15000 });
 }
 /**
  * Estimates wait time using counter.averageServiceMinutes.
@@ -207,5 +208,47 @@ async function getPublicTokenById(id) {
         queueDate: (0, queueDate_js_1.formatQueueDate)(token.queueDate),
         queuePosition,
         estimatedWaitMinutes,
+    };
+}
+async function getTokenHistory(tokenId) {
+    const prisma = (0, database_js_1.getPrismaClient)();
+    const token = await prisma.token.findUnique({
+        where: { id: tokenId },
+        select: {
+            id: true,
+            displayToken: true,
+            customerName: true,
+            status: true,
+            queueDate: true,
+        },
+    });
+    if (!token) {
+        throw new AppError_js_1.AppError("Token not found", 404, "TOKEN_NOT_FOUND");
+    }
+    const events = await prisma.tokenEvent.findMany({
+        where: { tokenId },
+        orderBy: { createdAt: "asc" },
+        select: {
+            id: true,
+            previousStatus: true,
+            newStatus: true,
+            createdAt: true,
+            changedByStaff: {
+                select: { name: true },
+            },
+        },
+    });
+    return {
+        token: {
+            ...token,
+            queueDate: (0, queueDate_js_1.formatQueueDate)(token.queueDate),
+        },
+        history: events.map((event) => ({
+            id: event.id,
+            previousStatus: event.previousStatus,
+            newStatus: event.newStatus,
+            createdAt: event.createdAt,
+            staffName: event.changedByStaff?.name ?? null,
+        })),
     };
 }
