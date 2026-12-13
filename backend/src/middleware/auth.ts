@@ -112,6 +112,65 @@ export function requireAuthenticated(req: Request, _res: Response, next: NextFun
   next();
 }
 
+async function resolveStaffByClerkUserId(clerkUserId: string): Promise<AuthenticatedStaff> {
+  const prisma = getPrismaClient();
+  let staff = await prisma.staff.findUnique({
+    where: { clerkUserId },
+    select: AUTH_STAFF_SELECT,
+  });
+
+  // If not yet bound by clerkUserId, safely claim an existing unclaimed staff record
+  // whose email matches the user's verified Clerk email.
+  if (!staff) {
+    const verifiedEmail = await authAdapter.getVerifiedEmail(clerkUserId);
+    if (verifiedEmail) {
+      const pendingMatches = await prisma.staff.findMany({
+        where: { email: verifiedEmail, clerkUserId: null },
+        select: AUTH_STAFF_SELECT,
+        take: 2,
+      });
+
+      if (pendingMatches.length === 1) {
+        const pending = pendingMatches[0];
+        if (!pending.isActive) {
+          throw new AppError("Staff account is inactive", 403, "STAFF_INACTIVE");
+        }
+        if (!pending.organization.isActive) {
+          throw new AppError("Organization is currently inactive", 403, "ORGANIZATION_INACTIVE");
+        }
+
+        await prisma.staff.updateMany({
+          where: { id: pending.id, clerkUserId: null },
+          data: { clerkUserId },
+        });
+
+        staff = await prisma.staff.findUnique({
+          where: { clerkUserId },
+          select: AUTH_STAFF_SELECT,
+        });
+      }
+    }
+  }
+
+  if (!staff) {
+    throw new AppError(
+      "Authenticated user is not registered as staff",
+      403,
+      "STAFF_NOT_REGISTERED"
+    );
+  }
+
+  if (!staff.isActive) {
+    throw new AppError("Staff account is inactive", 403, "STAFF_INACTIVE");
+  }
+
+  if (!staff.organization.isActive) {
+    throw new AppError("Organization is currently inactive", 403, "ORGANIZATION_INACTIVE");
+  }
+
+  return staff;
+}
+
 export async function requireStaff(
   req: Request,
   _res: Response,
@@ -129,73 +188,44 @@ export async function requireStaff(
   }
 
   try {
-    const prisma = getPrismaClient();
-    let staff = await prisma.staff.findUnique({
-      where: { clerkUserId },
-      select: AUTH_STAFF_SELECT,
-    });
-
-    // If not yet bound by clerkUserId, safely claim an existing unclaimed staff record
-    // whose email matches the user's verified Clerk email.
-    if (!staff) {
-      const verifiedEmail = await authAdapter.getVerifiedEmail(clerkUserId);
-      if (verifiedEmail) {
-        const pendingMatches = await prisma.staff.findMany({
-          where: { email: verifiedEmail, clerkUserId: null },
-          select: AUTH_STAFF_SELECT,
-          take: 2,
-        });
-
-        if (pendingMatches.length === 1) {
-          const pending = pendingMatches[0];
-          if (!pending.isActive) {
-            next(new AppError("Staff account is inactive", 403, "STAFF_INACTIVE"));
-            return;
-          }
-          if (!pending.organization.isActive) {
-            next(new AppError("Organization is currently inactive", 403, "ORGANIZATION_INACTIVE"));
-            return;
-          }
-
-          await prisma.staff.updateMany({
-            where: { id: pending.id, clerkUserId: null },
-            data: { clerkUserId },
-          });
-
-          staff = await prisma.staff.findUnique({
-            where: { clerkUserId },
-            select: AUTH_STAFF_SELECT,
-          });
-        }
-      }
-    }
-
-    if (!staff) {
-      next(
-        new AppError(
-          "Authenticated user is not registered as staff",
-          403,
-          "STAFF_NOT_REGISTERED"
-        )
-      );
-      return;
-    }
-
-    if (!staff.isActive) {
-      next(new AppError("Staff account is inactive", 403, "STAFF_INACTIVE"));
-      return;
-    }
-
-    if (!staff.organization.isActive) {
-      next(new AppError("Organization is currently inactive", 403, "ORGANIZATION_INACTIVE"));
-      return;
-    }
-
-    req.staff = staff;
+    req.staff = await resolveStaffByClerkUserId(clerkUserId);
     next();
   } catch (err) {
     next(err);
   }
+}
+
+/**
+ * Resolves staff identity when a request targets an endpoint shared by staff and customers.
+ * If customerPhone is omitted and Clerk auth/Authorization is present, enforces requireStaff.
+ */
+export async function attachOptionalStaffForCancel(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  const hasCustomerPhone =
+    typeof req.body === "object" &&
+    req.body !== null &&
+    typeof (req.body as { customerPhone?: unknown }).customerPhone === "string" &&
+    (req.body as { customerPhone: string }).customerPhone.trim().length > 0;
+
+  if (hasCustomerPhone) {
+    next();
+    return;
+  }
+
+  const hasBearer =
+    typeof req.headers.authorization === "string" &&
+    req.headers.authorization.trim().length > 0;
+  const clerkUserId = authAdapter.getUserId(req);
+
+  if (hasBearer || clerkUserId) {
+    await requireStaff(req, res, next);
+    return;
+  }
+
+  next();
 }
 
 export function requireRoles(...allowedRoles: StaffRole[]): RequestHandler {

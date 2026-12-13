@@ -42,7 +42,7 @@ export const recentTokensQuerySchema = z.object({
     .min(1, "Limit must be at least 1")
     .max(50, "Limit cannot exceed 50")
     .default(10),
-  status: z.enum(["WAITING", "CALLED", "COMPLETED", "SKIPPED"]).optional(),
+  status: z.enum(["WAITING", "CALLED", "COMPLETED", "SKIPPED", "CANCELLED"]).optional(),
   counterId: z.string().trim().uuid("Invalid counter ID").optional(),
   serviceId: z.string().trim().uuid("Invalid service ID").optional(),
 });

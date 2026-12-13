@@ -40,7 +40,7 @@ exports.recentTokensQuerySchema = zod_1.z.object({
         .min(1, "Limit must be at least 1")
         .max(50, "Limit cannot exceed 50")
         .default(10),
-    status: zod_1.z.enum(["WAITING", "CALLED", "COMPLETED", "SKIPPED"]).optional(),
+    status: zod_1.z.enum(["WAITING", "CALLED", "COMPLETED", "SKIPPED", "CANCELLED"]).optional(),
     counterId: zod_1.z.string().trim().uuid("Invalid counter ID").optional(),
     serviceId: zod_1.z.string().trim().uuid("Invalid service ID").optional(),
 });

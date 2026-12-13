@@ -26,6 +26,7 @@ enum TokenStatus {
   CALLED
   COMPLETED
   SKIPPED
+  CANCELLED
 }
 
 model Organization {

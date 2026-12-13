@@ -41,13 +41,15 @@ export async function getDashboardOverview(
     CALLED: 0,
     COMPLETED: 0,
     SKIPPED: 0,
+    CANCELLED: 0,
   };
 
   for (const row of statusGroups) {
     counts[row.status] = row._count._all;
   }
 
-  const totalTokens = counts.WAITING + counts.CALLED + counts.COMPLETED + counts.SKIPPED;
+  const totalTokens =
+    counts.WAITING + counts.CALLED + counts.COMPLETED + counts.SKIPPED + counts.CANCELLED;
 
   return {
     organizationId,
@@ -60,6 +62,7 @@ export async function getDashboardOverview(
     servingTokens: counts.CALLED,
     completedTokens: counts.COMPLETED,
     skippedTokens: counts.SKIPPED,
+    cancelledTokens: counts.CANCELLED,
     activeServices,
     activeCounters,
     activeStaff,
@@ -140,16 +143,21 @@ export async function getDashboardCounters(
 
   const countsByCounter = new Map<
     string,
-    { WAITING: number; COMPLETED: number; SKIPPED: number }
+    { WAITING: number; COMPLETED: number; SKIPPED: number; CANCELLED: number }
   >();
 
   for (const row of statusGroups) {
     let entry = countsByCounter.get(row.counterId);
     if (!entry) {
-      entry = { WAITING: 0, COMPLETED: 0, SKIPPED: 0 };
+      entry = { WAITING: 0, COMPLETED: 0, SKIPPED: 0, CANCELLED: 0 };
       countsByCounter.set(row.counterId, entry);
     }
-    if (row.status === "WAITING" || row.status === "COMPLETED" || row.status === "SKIPPED") {
+    if (
+      row.status === "WAITING" ||
+      row.status === "COMPLETED" ||
+      row.status === "SKIPPED" ||
+      row.status === "CANCELLED"
+    ) {
       entry[row.status] = row._count._all;
     }
   }
@@ -173,6 +181,7 @@ export async function getDashboardCounters(
       WAITING: 0,
       COMPLETED: 0,
       SKIPPED: 0,
+      CANCELLED: 0,
     };
 
     return {
@@ -185,6 +194,7 @@ export async function getDashboardCounters(
       waitingTokens: counts.WAITING,
       completedTokens: counts.COMPLETED,
       skippedTokens: counts.SKIPPED,
+      cancelledTokens: counts.CANCELLED,
       averageServiceMinutes: counter.averageServiceMinutes,
     };
   });

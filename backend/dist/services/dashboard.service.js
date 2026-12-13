@@ -31,11 +31,12 @@ async function getDashboardOverview(organizationId, range) {
         CALLED: 0,
         COMPLETED: 0,
         SKIPPED: 0,
+        CANCELLED: 0,
     };
     for (const row of statusGroups) {
         counts[row.status] = row._count._all;
     }
-    const totalTokens = counts.WAITING + counts.CALLED + counts.COMPLETED + counts.SKIPPED;
+    const totalTokens = counts.WAITING + counts.CALLED + counts.COMPLETED + counts.SKIPPED + counts.CANCELLED;
     return {
         organizationId,
         dateRange: {
@@ -47,6 +48,7 @@ async function getDashboardOverview(organizationId, range) {
         servingTokens: counts.CALLED,
         completedTokens: counts.COMPLETED,
         skippedTokens: counts.SKIPPED,
+        cancelledTokens: counts.CANCELLED,
         activeServices,
         activeCounters,
         activeStaff,
@@ -120,10 +122,13 @@ async function getDashboardCounters(organizationId, range) {
     for (const row of statusGroups) {
         let entry = countsByCounter.get(row.counterId);
         if (!entry) {
-            entry = { WAITING: 0, COMPLETED: 0, SKIPPED: 0 };
+            entry = { WAITING: 0, COMPLETED: 0, SKIPPED: 0, CANCELLED: 0 };
             countsByCounter.set(row.counterId, entry);
         }
-        if (row.status === "WAITING" || row.status === "COMPLETED" || row.status === "SKIPPED") {
+        if (row.status === "WAITING" ||
+            row.status === "COMPLETED" ||
+            row.status === "SKIPPED" ||
+            row.status === "CANCELLED") {
             entry[row.status] = row._count._all;
         }
     }
@@ -143,6 +148,7 @@ async function getDashboardCounters(organizationId, range) {
             WAITING: 0,
             COMPLETED: 0,
             SKIPPED: 0,
+            CANCELLED: 0,
         };
         return {
             counterId: counter.id,
@@ -154,6 +160,7 @@ async function getDashboardCounters(organizationId, range) {
             waitingTokens: counts.WAITING,
             completedTokens: counts.COMPLETED,
             skippedTokens: counts.SKIPPED,
+            cancelledTokens: counts.CANCELLED,
             averageServiceMinutes: counter.averageServiceMinutes,
         };
     });

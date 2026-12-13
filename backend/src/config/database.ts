@@ -24,11 +24,17 @@ function createPrismaClient(): PrismaClient | null {
 
 export const prisma = createPrismaClient();
 
+export const databaseAdapter = {
+  getClient(): PrismaClient {
+    if (!prisma) {
+      throw new AppError("Database is not configured", 503, "DATABASE_NOT_CONFIGURED");
+    }
+    return prisma;
+  },
+};
+
 export function getPrismaClient(): PrismaClient {
-  if (!prisma) {
-    throw new AppError("Database is not configured", 503, "DATABASE_NOT_CONFIGURED");
-  }
-  return prisma;
+  return databaseAdapter.getClient();
 }
 
 export interface DatabaseStatus {

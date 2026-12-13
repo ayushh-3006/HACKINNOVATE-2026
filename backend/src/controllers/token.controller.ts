@@ -3,7 +3,7 @@ import * as queueService from "../services/queue.service.js";
 import * as tokenService from "../services/token.service.js";
 import { AppError } from "../utils/AppError.js";
 import type { OrganizationFilterQuery } from "../validators/service.validator.js";
-import type { CreateTokenInput } from "../validators/token.validator.js";
+import type { CancelTokenInput, CreateTokenInput } from "../validators/token.validator.js";
 
 export async function createTokenController(
   req: Request<unknown, unknown, CreateTokenInput>,
@@ -58,6 +58,22 @@ export async function skipTokenController(
       throw new AppError("Staff authentication required", 403, "STAFF_NOT_REGISTERED");
     }
     const token = await queueService.skipToken(req.params.id, req.staff);
+    res.status(200).json({ success: true, data: token });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function cancelTokenController(
+  req: Request<{ id: string }, unknown, CancelTokenInput>,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const token = await queueService.cancelToken(req.params.id, {
+      actor: req.staff,
+      customerPhone: req.body?.customerPhone,
+    });
     res.status(200).json({ success: true, data: token });
   } catch (err) {
     next(err);

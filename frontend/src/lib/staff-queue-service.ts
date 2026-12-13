@@ -406,6 +406,18 @@ export async function requestSkipToken(
   );
 }
 
+export async function requestCancelToken(
+  tokenId: string,
+  authToken: string | null | undefined
+): Promise<BackendTokenDto | null> {
+  if (!IS_BACKEND_CONFIGURED) return null;
+  return apiClient.post<BackendTokenDto>(
+    `/api/tokens/${encodeURIComponent(tokenId)}/cancel`,
+    {},
+    { token: authToken }
+  );
+}
+
 export async function requestUpdateCounterStatus(
   counterId: string,
   isActive: boolean,
