@@ -1,0 +1,13 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const express_1 = require("express");
+const dashboard_controller_js_1 = require("../controllers/dashboard.controller.js");
+const auth_js_1 = require("../middleware/auth.js");
+const validate_js_1 = require("../middleware/validate.js");
+const dashboard_validator_js_1 = require("../validators/dashboard.validator.js");
+const dashboardRouter = (0, express_1.Router)();
+dashboardRouter.use(auth_js_1.requireStaff);
+dashboardRouter.get("/overview", (0, validate_js_1.validateRequest)({ query: dashboard_validator_js_1.dashboardDateRangeQuerySchema }), dashboard_controller_js_1.getDashboardOverviewController);
+dashboardRouter.get("/counters", (0, validate_js_1.validateRequest)({ query: dashboard_validator_js_1.dashboardDateRangeQuerySchema }), dashboard_controller_js_1.getDashboardCountersController);
+dashboardRouter.get("/recent-tokens", (0, validate_js_1.validateRequest)({ query: dashboard_validator_js_1.recentTokensQuerySchema }), dashboard_controller_js_1.getRecentTokensController);
+exports.default = dashboardRouter;

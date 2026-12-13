@@ -9,6 +9,7 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "prisma:generate": "prisma generate",
+    "provision:admin": "tsx src/scripts/provision-admin.ts",
     "test": "tsx --test tests/*.test.ts"
   },
   "keywords": [],

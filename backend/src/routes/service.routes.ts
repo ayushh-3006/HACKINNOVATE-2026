@@ -7,7 +7,7 @@ import {
   updateServiceController,
   updateServiceStatusController,
 } from "../controllers/service.controller.js";
-import { requireAuthenticated } from "../middleware/auth.js";
+import { requireAdmin, requireStaff } from "../middleware/auth.js";
 import { validateRequest } from "../middleware/validate.js";
 import { serviceIdForCountersParamSchema } from "../validators/counter.validator.js";
 import {
@@ -33,19 +33,22 @@ serviceRouter.get(
 
 serviceRouter.post(
   "/",
-  requireAuthenticated,
+  requireStaff,
+  requireAdmin,
   validateRequest({ body: createServiceSchema }),
   createServiceController
 );
 serviceRouter.patch(
   "/:id",
-  requireAuthenticated,
+  requireStaff,
+  requireAdmin,
   validateRequest({ params: serviceIdParamSchema, body: updateServiceSchema }),
   updateServiceController
 );
 serviceRouter.patch(
   "/:id/status",
-  requireAuthenticated,
+  requireStaff,
+  requireAdmin,
   validateRequest({ params: serviceIdParamSchema, body: updateServiceStatusSchema }),
   updateServiceStatusController
 );

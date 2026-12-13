@@ -9,7 +9,23 @@ exports.updateCounterStatus = updateCounterStatus;
 exports.assignCounterStaff = assignCounterStaff;
 const database_js_1 = require("../config/database.js");
 const AppError_js_1 = require("../utils/AppError.js");
-const COUNTER_INCLUDE = {
+const PUBLIC_COUNTER_INCLUDE = {
+    service: {
+        select: {
+            id: true,
+            name: true,
+            estimatedServiceMinutes: true,
+            isActive: true,
+        },
+    },
+    assignedStaff: {
+        select: {
+            id: true,
+            name: true,
+        },
+    },
+};
+const ADMIN_COUNTER_INCLUDE = {
     service: {
         select: {
             id: true,
@@ -61,7 +77,7 @@ async function listActiveCounters() {
     const prisma = (0, database_js_1.getPrismaClient)();
     return prisma.counter.findMany({
         where: { isActive: true },
-        include: COUNTER_INCLUDE,
+        include: PUBLIC_COUNTER_INCLUDE,
         orderBy: { counterNumber: "asc" },
     });
 }
@@ -69,7 +85,7 @@ async function getCounterById(id) {
     const prisma = (0, database_js_1.getPrismaClient)();
     const counter = await prisma.counter.findUnique({
         where: { id },
-        include: COUNTER_INCLUDE,
+        include: PUBLIC_COUNTER_INCLUDE,
     });
     if (!counter) {
         throw new AppError_js_1.AppError("Counter not found", 404, "COUNTER_NOT_FOUND");
@@ -87,7 +103,7 @@ async function listCountersByService(serviceId) {
     }
     return prisma.counter.findMany({
         where: { serviceId, isActive: true },
-        include: COUNTER_INCLUDE,
+        include: PUBLIC_COUNTER_INCLUDE,
         orderBy: { counterNumber: "asc" },
     });
 }
@@ -106,7 +122,7 @@ async function createCounter(input) {
             assignedStaffId: input.assignedStaffId ?? null,
             averageServiceMinutes: input.averageServiceMinutes ?? service.estimatedServiceMinutes,
         },
-        include: COUNTER_INCLUDE,
+        include: ADMIN_COUNTER_INCLUDE,
     });
 }
 async function updateCounter(id, input) {
@@ -142,7 +158,7 @@ async function updateCounter(id, input) {
                     ? { averageServiceMinutes: input.averageServiceMinutes }
                     : {}),
             },
-            include: COUNTER_INCLUDE,
+            include: ADMIN_COUNTER_INCLUDE,
         });
     });
 }
@@ -152,7 +168,7 @@ async function updateCounterStatus(id, isActive) {
     return prisma.counter.update({
         where: { id },
         data: { isActive },
-        include: COUNTER_INCLUDE,
+        include: ADMIN_COUNTER_INCLUDE,
     });
 }
 async function assignCounterStaff(id, assignedStaffId) {
@@ -164,6 +180,6 @@ async function assignCounterStaff(id, assignedStaffId) {
     return prisma.counter.update({
         where: { id },
         data: { assignedStaffId },
-        include: COUNTER_INCLUDE,
+        include: ADMIN_COUNTER_INCLUDE,
     });
 }

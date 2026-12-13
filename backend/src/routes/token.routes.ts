@@ -3,9 +3,10 @@ import {
   completeTokenController,
   createTokenController,
   getTokenByIdController,
+  getTokenHistoryController,
   skipTokenController,
 } from "../controllers/token.controller.js";
-import { requireAuthenticated } from "../middleware/auth.js";
+import { requireStaff } from "../middleware/auth.js";
 import { validateRequest } from "../middleware/validate.js";
 import { createTokenSchema, tokenIdParamSchema } from "../validators/token.validator.js";
 
@@ -18,6 +19,13 @@ tokenRouter.post(
 );
 
 tokenRouter.get(
+  "/:id/history",
+  requireStaff,
+  validateRequest({ params: tokenIdParamSchema }),
+  getTokenHistoryController
+);
+
+tokenRouter.get(
   "/:id",
   validateRequest({ params: tokenIdParamSchema }),
   getTokenByIdController
@@ -25,14 +33,14 @@ tokenRouter.get(
 
 tokenRouter.post(
   "/:id/complete",
-  requireAuthenticated,
+  requireStaff,
   validateRequest({ params: tokenIdParamSchema }),
   completeTokenController
 );
 
 tokenRouter.post(
   "/:id/skip",
-  requireAuthenticated,
+  requireStaff,
   validateRequest({ params: tokenIdParamSchema }),
   skipTokenController
 );

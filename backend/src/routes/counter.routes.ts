@@ -8,7 +8,7 @@ import {
   updateCounterStatusController,
 } from "../controllers/counter.controller.js";
 import { callNextTokenController } from "../controllers/queue.controller.js";
-import { requireAuthenticated } from "../middleware/auth.js";
+import { requireAdmin, requireStaff } from "../middleware/auth.js";
 import { validateRequest } from "../middleware/validate.js";
 import {
   assignStaffSchema,
@@ -30,31 +30,35 @@ counterRouter.get(
 
 counterRouter.post(
   "/",
-  requireAuthenticated,
+  requireStaff,
+  requireAdmin,
   validateRequest({ body: createCounterSchema }),
   createCounterController
 );
 counterRouter.post(
   "/:counterId/call-next",
-  requireAuthenticated,
+  requireStaff,
   validateRequest({ params: counterIdQueueParamSchema }),
   callNextTokenController
 );
 counterRouter.patch(
   "/:id",
-  requireAuthenticated,
+  requireStaff,
+  requireAdmin,
   validateRequest({ params: counterIdParamSchema, body: updateCounterSchema }),
   updateCounterController
 );
 counterRouter.patch(
   "/:id/status",
-  requireAuthenticated,
+  requireStaff,
+  requireAdmin,
   validateRequest({ params: counterIdParamSchema, body: updateCounterStatusSchema }),
   updateCounterStatusController
 );
 counterRouter.patch(
   "/:id/assign-staff",
-  requireAuthenticated,
+  requireStaff,
+  requireAdmin,
   validateRequest({ params: counterIdParamSchema, body: assignStaffSchema }),
   assignCounterStaffController
 );

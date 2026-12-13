@@ -1,13 +1,16 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.requireAdmin = exports.authAdapter = void 0;
 exports.attachClerkAuth = attachClerkAuth;
 exports.requireAuthenticated = requireAuthenticated;
-exports.getAuthenticatedClerkUserId = getAuthenticatedClerkUserId;
+exports.requireStaff = requireStaff;
+exports.requireRoles = requireRoles;
 const express_1 = require("@clerk/express");
+const database_js_1 = require("../config/database.js");
 const env_js_1 = require("../config/env.js");
 const AppError_js_1 = require("../utils/AppError.js");
-const isClerkConfigured = Boolean(env_js_1.env.CLERK_SECRET_KEY && env_js_1.env.CLERK_PUBLISHABLE_KEY);
-const clerkExpressMiddleware = isClerkConfigured
+const isClerkEnvPresent = Boolean(env_js_1.env.CLERK_SECRET_KEY && env_js_1.env.CLERK_PUBLISHABLE_KEY);
+const clerkExpressMiddleware = isClerkEnvPresent
     ? (0, express_1.clerkMiddleware)({
         secretKey: env_js_1.env.CLERK_SECRET_KEY,
         publishableKey: env_js_1.env.CLERK_PUBLISHABLE_KEY,
@@ -15,29 +18,96 @@ const clerkExpressMiddleware = isClerkConfigured
     : (_req, _res, next) => {
         next();
     };
+exports.authAdapter = {
+    isConfigured() {
+        return Boolean(env_js_1.env.CLERK_SECRET_KEY && env_js_1.env.CLERK_PUBLISHABLE_KEY);
+    },
+    getUserId(req) {
+        try {
+            return (0, express_1.getAuth)(req).userId ?? null;
+        }
+        catch {
+            return null;
+        }
+    },
+};
 function attachClerkAuth(req, res, next) {
     clerkExpressMiddleware(req, res, next);
 }
 function requireAuthenticated(req, _res, next) {
-    if (!isClerkConfigured) {
+    if (!exports.authAdapter.isConfigured()) {
         next(new AppError_js_1.AppError("Authentication service is not configured", 503, "AUTH_NOT_CONFIGURED"));
         return;
     }
-    const { userId } = (0, express_1.getAuth)(req);
+    const userId = exports.authAdapter.getUserId(req);
     if (!userId) {
         next(new AppError_js_1.AppError("Authentication required", 401, "UNAUTHORIZED"));
         return;
     }
     next();
 }
-function getAuthenticatedClerkUserId(req) {
-    if (!isClerkConfigured) {
-        return null;
+async function requireStaff(req, _res, next) {
+    if (!exports.authAdapter.isConfigured()) {
+        next(new AppError_js_1.AppError("Authentication service is not configured", 503, "AUTH_NOT_CONFIGURED"));
+        return;
+    }
+    const clerkUserId = exports.authAdapter.getUserId(req);
+    if (!clerkUserId) {
+        next(new AppError_js_1.AppError("Authentication required", 401, "UNAUTHORIZED"));
+        return;
     }
     try {
-        return (0, express_1.getAuth)(req).userId ?? null;
+        const prisma = (0, database_js_1.getPrismaClient)();
+        const staff = await prisma.staff.findUnique({
+            where: { clerkUserId },
+            select: {
+                id: true,
+                clerkUserId: true,
+                name: true,
+                email: true,
+                role: true,
+                isActive: true,
+            },
+        });
+        if (!staff) {
+            next(new AppError_js_1.AppError("Authenticated user is not registered as staff", 403, "STAFF_NOT_REGISTERED"));
+            return;
+        }
+        if (!staff.isActive) {
+            next(new AppError_js_1.AppError("Staff account is inactive", 403, "STAFF_INACTIVE"));
+            return;
+        }
+        req.staff = staff;
+        next();
     }
-    catch {
-        return null;
+    catch (err) {
+        next(err);
     }
 }
+function requireRoles(...allowedRoles) {
+    return (req, res, next) => {
+        const checkRole = () => {
+            if (!req.staff) {
+                next(new AppError_js_1.AppError("Authenticated user is not registered as staff", 403, "STAFF_NOT_REGISTERED"));
+                return;
+            }
+            if (!allowedRoles.includes(req.staff.role)) {
+                next(new AppError_js_1.AppError("You do not have permission to perform this action", 403, "FORBIDDEN"));
+                return;
+            }
+            next();
+        };
+        if (req.staff) {
+            checkRole();
+            return;
+        }
+        void requireStaff(req, res, (err) => {
+            if (err) {
+                next(err);
+                return;
+            }
+            checkRole();
+        });
+    };
+}
+exports.requireAdmin = requireRoles("ADMIN");

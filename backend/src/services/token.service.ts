@@ -163,7 +163,7 @@ export async function bookToken(input: CreateTokenInput, options?: BookTokenOpti
         createdAt: createdToken.createdAt,
       };
     },
-    { timeout: 10000 }
+    { maxWait: 10000, timeout: 15000 }
   );
 }
 
@@ -240,5 +240,52 @@ export async function getPublicTokenById(id: string) {
     queueDate: formatQueueDate(token.queueDate),
     queuePosition,
     estimatedWaitMinutes,
+  };
+}
+
+export async function getTokenHistory(tokenId: string) {
+  const prisma = getPrismaClient();
+
+  const token = await prisma.token.findUnique({
+    where: { id: tokenId },
+    select: {
+      id: true,
+      displayToken: true,
+      customerName: true,
+      status: true,
+      queueDate: true,
+    },
+  });
+
+  if (!token) {
+    throw new AppError("Token not found", 404, "TOKEN_NOT_FOUND");
+  }
+
+  const events = await prisma.tokenEvent.findMany({
+    where: { tokenId },
+    orderBy: { createdAt: "asc" },
+    select: {
+      id: true,
+      previousStatus: true,
+      newStatus: true,
+      createdAt: true,
+      changedByStaff: {
+        select: { name: true },
+      },
+    },
+  });
+
+  return {
+    token: {
+      ...token,
+      queueDate: formatQueueDate(token.queueDate),
+    },
+    history: events.map((event) => ({
+      id: event.id,
+      previousStatus: event.previousStatus,
+      newStatus: event.newStatus,
+      createdAt: event.createdAt,
+      staffName: event.changedByStaff?.name ?? null,
+    })),
   };
 }
