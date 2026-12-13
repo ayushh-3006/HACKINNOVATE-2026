@@ -1,0 +1,124 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum StaffRole {
+  ADMIN
+  STAFF
+}
+
+enum TokenStatus {
+  WAITING
+  CALLED
+  COMPLETED
+  SKIPPED
+}
+
+model Staff {
+  id          String       @id @default(uuid())
+  clerkUserId String       @unique
+  name        String
+  email       String
+  role        StaffRole    @default(STAFF)
+  isActive    Boolean      @default(true)
+  createdAt   DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime     @updatedAt @db.Timestamptz(3)
+  counters    Counter[]    @relation("StaffCounters")
+  tokenEvents TokenEvent[] @relation("StaffTokenEvents")
+
+  @@index([role])
+  @@index([isActive])
+}
+
+model Service {
+  id                      String    @id @default(uuid())
+  name                    String
+  description             String?
+  estimatedServiceMinutes Int
+  isActive                Boolean   @default(true)
+  createdAt               DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime  @updatedAt @db.Timestamptz(3)
+  counters                Counter[]
+  tokens                  Token[]
+
+  @@index([isActive])
+}
+
+model Counter {
+  id                    String   @id @default(uuid())
+  name                  String
+  counterNumber         Int      @unique
+  serviceId             String
+  assignedStaffId       String?
+  averageServiceMinutes Int
+  isActive              Boolean  @default(true)
+  createdAt             DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime @updatedAt @db.Timestamptz(3)
+  service               Service                @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  assignedStaff         Staff?                 @relation("StaffCounters", fields: [assignedStaffId], references: [id], onDelete: SetNull)
+  tokens                Token[]
+  dailySequences        DailyCounterSequence[]
+
+  @@index([serviceId])
+  @@index([assignedStaffId])
+  @@index([isActive])
+}
+
+model Token {
+  id            String       @id @default(uuid())
+  tokenNumber   Int
+  displayToken  String
+  customerName  String
+  customerPhone String
+  queueDate     DateTime     @db.Date
+  status        TokenStatus  @default(WAITING)
+  serviceId     String
+  counterId     String
+  calledAt      DateTime?    @db.Timestamptz(3)
+  completedAt   DateTime?    @db.Timestamptz(3)
+  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime     @updatedAt @db.Timestamptz(3)
+  service       Service      @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  counter       Counter      @relation(fields: [counterId], references: [id], onDelete: Restrict)
+  events        TokenEvent[]
+
+  @@unique([counterId, queueDate, tokenNumber])
+  @@index([status])
+  @@index([serviceId])
+  @@index([counterId])
+  @@index([queueDate])
+  @@index([createdAt])
+  @@index([counterId, queueDate, status])
+}
+
+model TokenEvent {
+  id               String       @id @default(uuid())
+  tokenId          String
+  previousStatus   TokenStatus?
+  newStatus        TokenStatus
+  changedByStaffId String?
+  createdAt        DateTime     @default(now()) @db.Timestamptz(3)
+  token            Token        @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+  changedByStaff   Staff?       @relation("StaffTokenEvents", fields: [changedByStaffId], references: [id], onDelete: SetNull)
+
+  @@index([tokenId])
+  @@index([changedByStaffId])
+  @@index([createdAt])
+}
+
+model DailyCounterSequence {
+  id         String   @id @default(uuid())
+  counterId  String
+  queueDate  DateTime @db.Date
+  lastNumber Int      @default(0)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
+  counter    Counter  @relation(fields: [counterId], references: [id], onDelete: Cascade)
+
+  @@unique([counterId, queueDate])
+  @@index([queueDate])
+}

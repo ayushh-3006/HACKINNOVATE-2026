@@ -1,0 +1,18 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const express_1 = require("express");
+const counter_controller_js_1 = require("../controllers/counter.controller.js");
+const queue_controller_js_1 = require("../controllers/queue.controller.js");
+const auth_js_1 = require("../middleware/auth.js");
+const validate_js_1 = require("../middleware/validate.js");
+const counter_validator_js_1 = require("../validators/counter.validator.js");
+const queue_validator_js_1 = require("../validators/queue.validator.js");
+const counterRouter = (0, express_1.Router)();
+counterRouter.get("/", counter_controller_js_1.listCountersController);
+counterRouter.get("/:id", (0, validate_js_1.validateRequest)({ params: counter_validator_js_1.counterIdParamSchema }), counter_controller_js_1.getCounterByIdController);
+counterRouter.post("/", auth_js_1.requireAuthenticated, (0, validate_js_1.validateRequest)({ body: counter_validator_js_1.createCounterSchema }), counter_controller_js_1.createCounterController);
+counterRouter.post("/:counterId/call-next", auth_js_1.requireAuthenticated, (0, validate_js_1.validateRequest)({ params: queue_validator_js_1.counterIdQueueParamSchema }), queue_controller_js_1.callNextTokenController);
+counterRouter.patch("/:id", auth_js_1.requireAuthenticated, (0, validate_js_1.validateRequest)({ params: counter_validator_js_1.counterIdParamSchema, body: counter_validator_js_1.updateCounterSchema }), counter_controller_js_1.updateCounterController);
+counterRouter.patch("/:id/status", auth_js_1.requireAuthenticated, (0, validate_js_1.validateRequest)({ params: counter_validator_js_1.counterIdParamSchema, body: counter_validator_js_1.updateCounterStatusSchema }), counter_controller_js_1.updateCounterStatusController);
+counterRouter.patch("/:id/assign-staff", auth_js_1.requireAuthenticated, (0, validate_js_1.validateRequest)({ params: counter_validator_js_1.counterIdParamSchema, body: counter_validator_js_1.assignStaffSchema }), counter_controller_js_1.assignCounterStaffController);
+exports.default = counterRouter;

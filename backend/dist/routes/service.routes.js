@@ -1,0 +1,16 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const express_1 = require("express");
+const service_controller_js_1 = require("../controllers/service.controller.js");
+const auth_js_1 = require("../middleware/auth.js");
+const validate_js_1 = require("../middleware/validate.js");
+const counter_validator_js_1 = require("../validators/counter.validator.js");
+const service_validator_js_1 = require("../validators/service.validator.js");
+const serviceRouter = (0, express_1.Router)();
+serviceRouter.get("/", service_controller_js_1.listServicesController);
+serviceRouter.get("/:serviceId/counters", (0, validate_js_1.validateRequest)({ params: counter_validator_js_1.serviceIdForCountersParamSchema }), service_controller_js_1.listServiceCountersController);
+serviceRouter.get("/:id", (0, validate_js_1.validateRequest)({ params: service_validator_js_1.serviceIdParamSchema }), service_controller_js_1.getServiceByIdController);
+serviceRouter.post("/", auth_js_1.requireAuthenticated, (0, validate_js_1.validateRequest)({ body: service_validator_js_1.createServiceSchema }), service_controller_js_1.createServiceController);
+serviceRouter.patch("/:id", auth_js_1.requireAuthenticated, (0, validate_js_1.validateRequest)({ params: service_validator_js_1.serviceIdParamSchema, body: service_validator_js_1.updateServiceSchema }), service_controller_js_1.updateServiceController);
+serviceRouter.patch("/:id/status", auth_js_1.requireAuthenticated, (0, validate_js_1.validateRequest)({ params: service_validator_js_1.serviceIdParamSchema, body: service_validator_js_1.updateServiceStatusSchema }), service_controller_js_1.updateServiceStatusController);
+exports.default = serviceRouter;
