@@ -37,6 +37,7 @@ import {
   type BookingOptionsData,
 } from "@/lib/booking-service";
 import { ORGANIZATION_INFO, type ServiceCounter } from "@/lib/queue-mock";
+import { INDIAN_MOBILE_ERROR, parseIndianMobile } from "@/lib/phone";
 
 type BookingStep = 1 | 2 | 3 | 4;
 
@@ -45,8 +46,6 @@ interface FieldErrors {
   mobileNumber?: string;
   preferredSlotTime?: string;
 }
-
-const INDIAN_PHONE_REGEX = /^(?:\+91|91|0)?[6-9]\d{9}$/;
 
 const STEP_LABELS: { step: BookingStep; title: string }[] = [
   { step: 1, title: "Select Service" },
@@ -238,7 +237,6 @@ export default function BookTokenClient() {
   function validateStep3(): FieldErrors {
     const errors: FieldErrors = {};
     const trimmedName = fullName.trim();
-    const normalizedPhone = mobileNumber.trim().replace(/[\s-]/g, "");
 
     if (trimmedName.length < 1) {
       errors.fullName = "Customer name is required.";
@@ -246,9 +244,8 @@ export default function BookTokenClient() {
       errors.fullName = "Customer name cannot exceed 120 characters.";
     }
 
-    if (!INDIAN_PHONE_REGEX.test(normalizedPhone)) {
-      errors.mobileNumber =
-        "Enter a valid Indian mobile number (e.g. 9876543210 or +91 98765 43210).";
+    if (!parseIndianMobile(mobileNumber)) {
+      errors.mobileNumber = INDIAN_MOBILE_ERROR;
     }
 
     if (
@@ -837,15 +834,25 @@ export default function BookTokenClient() {
                           <input
                             id="booking-mobile"
                             type="tel"
+                            inputMode="tel"
+                            autoComplete="tel"
                             required
                             value={mobileNumber}
                             onChange={(e) => {
-                              setMobileNumber(e.target.value);
-                              if (fieldErrors.mobileNumber) {
+                              const next = e.target.value;
+                              setMobileNumber(next);
+                              if (!next.trim()) {
                                 setFieldErrors((prev) => ({ ...prev, mobileNumber: undefined }));
+                              } else {
+                                setFieldErrors((prev) => ({
+                                  ...prev,
+                                  mobileNumber: parseIndianMobile(next)
+                                    ? undefined
+                                    : INDIAN_MOBILE_ERROR,
+                                }));
                               }
                             }}
-                            placeholder="+91 98765 43210"
+                            placeholder="9876543210 or +91 98765 43210"
                             aria-invalid={Boolean(fieldErrors.mobileNumber)}
                             className={`h-10 w-full rounded-xl border bg-[#15151b] pl-9 pr-3 text-sm text-white placeholder:text-white/35 focus:outline-none ${
                               fieldErrors.mobileNumber

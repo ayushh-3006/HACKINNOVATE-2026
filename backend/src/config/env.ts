@@ -23,10 +23,12 @@ if (!parsed.success) {
 export const env = parsed.data;
 
 const configuredOrigins = env.CORS_ORIGIN.split(",")
-  .map((origin) => origin.trim())
+  .map((origin) => origin.trim().replace(/\/$/, ""))
   .filter(Boolean);
 
+const devLocalOrigins = ["http://localhost:3000", "http://127.0.0.1:3000"];
+
 export const allowedOrigins =
-  env.NODE_ENV === "development" && !configuredOrigins.includes("http://localhost:3000")
-    ? [...configuredOrigins, "http://localhost:3000"]
+  env.NODE_ENV === "development"
+    ? Array.from(new Set([...configuredOrigins, ...devLocalOrigins]))
     : configuredOrigins;

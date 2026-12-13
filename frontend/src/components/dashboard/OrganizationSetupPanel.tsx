@@ -13,6 +13,7 @@ import {
   type BackendStaffRole,
 } from "@/lib/backend-types";
 import { fetchMyOrganization, updateMyOrganization } from "@/lib/organization-service";
+import { INDIAN_MOBILE_ERROR, parseIndianMobile } from "@/lib/phone";
 import {
   assignOrgCounterStaffRequest,
   createOrgCounterRequest,
@@ -159,12 +160,17 @@ export default function OrganizationSetupPanel({
 
   function handleSaveOrgProfile(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const normalizedPhone = parseIndianMobile(orgPhone);
+    if (!normalizedPhone) {
+      setSetupError(INDIAN_MOBILE_ERROR);
+      return;
+    }
     void runSetupMutation("org", "Organization profile updated.", async (token) => {
       await updateMyOrganization(
         {
           name: orgName.trim(),
           businessType: orgType,
-          contactPhone: orgPhone.trim(),
+          contactPhone: normalizedPhone,
           address: orgAddress.trim() || null,
         },
         token
