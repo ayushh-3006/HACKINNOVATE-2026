@@ -8,9 +8,9 @@ import "@/components/landing/landing.css";
 const COPYRIGHT_YEAR = 2026;
 
 const BENEFITS = [
-  "Describe what your business needs or offers in plain English",
-  "See clear reasons why each business matches — or does not match",
-  "Connect with partners when must-have requirements align",
+  "Generate digital tokens and book time-slotted appointments",
+  "Track live queue position and estimated waiting times",
+  "Manage active service counters and call next tokens cleanly",
 ];
 
 interface AuthShellProps {
@@ -53,10 +53,10 @@ export default function AuthShell({
         <div className="lp-hero-glow" />
         <div className="auth-visual-inner">
           <p className="lp-eyebrow" style={{ marginBottom: 10 }}>
-            B2B Business Matching
+            Smart Queue &amp; Appointments
           </p>
           <h2 className="auth-visual-title">
-            Find the right business partners, not just more businesses.
+            Skip the waiting. Manage every queue effortlessly.
           </h2>
           <ul className="auth-benefits">
             {BENEFITS.map((benefit) => (

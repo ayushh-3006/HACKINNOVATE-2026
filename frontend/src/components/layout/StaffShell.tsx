@@ -1,0 +1,161 @@
+"use client";
+
+import type { ReactNode } from "react";
+import Link from "next/link";
+import { SignOutButton, UserButton } from "@clerk/nextjs";
+import {
+  CalendarClock,
+  ExternalLink,
+  LayoutDashboard,
+  LogOut,
+  MonitorCheck,
+  Ticket,
+  Tv,
+} from "lucide-react";
+import WorkspaceShell, { type WorkspaceNavItem } from "./WorkspaceShell";
+import { ORGANIZATION_INFO } from "@/lib/queue-mock";
+
+export type StaffSection = "overview" | "tokens" | "counters" | "appointments";
+
+const HAS_CLERK_KEY = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
+
+export default function StaffShell({
+  activeSection,
+  onSelectSection,
+  waitingCount,
+  activeCountersCount,
+  children,
+}: {
+  activeSection: StaffSection;
+  onSelectSection: (section: StaffSection) => void;
+  waitingCount: number;
+  activeCountersCount: number;
+  children: ReactNode;
+}) {
+  const navItems: WorkspaceNavItem[] = [
+    {
+      key: "overview",
+      label: "Dashboard Overview",
+      icon: LayoutDashboard,
+      onClick: () => onSelectSection("overview"),
+    },
+    {
+      key: "tokens",
+      label: "Queue & Tokens",
+      icon: Ticket,
+      badge: waitingCount,
+      onClick: () => onSelectSection("tokens"),
+    },
+    {
+      key: "counters",
+      label: "Service Counters",
+      icon: MonitorCheck,
+      badge: activeCountersCount,
+      onClick: () => onSelectSection("counters"),
+    },
+    {
+      key: "appointments",
+      label: "Appointments",
+      icon: CalendarClock,
+      onClick: () => onSelectSection("appointments"),
+    },
+  ];
+
+  return (
+    <WorkspaceShell
+      navItems={navItems}
+      activeKey={activeSection}
+      navAriaLabel="Staff dashboard navigation"
+      logoHref="/dashboard"
+      headerBadge={
+        <span className="rounded-full border border-indigo-400/35 bg-indigo-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-200">
+          Staff Console
+        </span>
+      }
+      sidebarHeader={
+        <div className="rounded-2xl border border-white/10 bg-[#0e0e12] p-3.5">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
+            Active Organization
+          </div>
+          <div className="mt-1 text-sm font-semibold text-white">{ORGANIZATION_INFO.name}</div>
+          <div className="mt-0.5 text-xs text-white/55">{ORGANIZATION_INFO.branch}</div>
+        </div>
+      }
+      sidebarFooter={
+        <div className="rounded-2xl border border-white/10 bg-[#0e0e12] p-3 space-y-2">
+          <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-white/45">
+            Public Views
+          </div>
+          <Link
+            href="/queue"
+            className="flex items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium text-white/75 transition hover:bg-white/[0.06] hover:text-white"
+          >
+            <span className="flex items-center gap-2">
+              <Tv size={14} className="text-emerald-300" />
+              Live Queue Display
+            </span>
+            <ExternalLink size={12} className="text-white/40" />
+          </Link>
+          <Link
+            href="/book"
+            className="flex items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium text-white/75 transition hover:bg-white/[0.06] hover:text-white"
+          >
+            <span className="flex items-center gap-2">
+              <Ticket size={14} className="text-indigo-300" />
+              Customer Booking
+            </span>
+            <ExternalLink size={12} className="text-white/40" />
+          </Link>
+        </div>
+      }
+      headerActions={
+        <div className="flex items-center gap-2">
+          <Link
+            href="/queue"
+            className="hidden items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-white/85 transition hover:bg-white/10 sm:inline-flex"
+          >
+            <Tv size={13} className="text-emerald-300" /> Public Queue
+          </Link>
+          {HAS_CLERK_KEY ? (
+            <>
+              <UserButton />
+              <SignOutButton redirectUrl="/">
+                <button
+                  type="button"
+                  className="hidden items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-white/85 hover:bg-white/10 sm:inline-flex"
+                >
+                  <LogOut size={13} /> Sign out
+                </button>
+              </SignOutButton>
+            </>
+          ) : (
+            <Link
+              href="/login"
+              className="hidden items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-white/85 transition hover:bg-white/10 sm:inline-flex"
+            >
+              <LogOut size={13} /> Sign out
+            </Link>
+          )}
+        </div>
+      }
+      mobileExtraActions={
+        <div className="grid grid-cols-2 gap-2 lg:hidden">
+          <Link
+            href="/queue"
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-xs font-medium text-white/85"
+          >
+            <Tv size={13} /> Public Queue
+          </Link>
+          <Link
+            href="/login"
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-xs font-medium text-white/85"
+          >
+            <LogOut size={13} /> Sign out
+          </Link>
+        </div>
+      }
+    >
+      {children}
+    </WorkspaceShell>
+  );
+}

@@ -1,14 +1,20 @@
+import type { Metadata } from "next";
 import AuthShell from "@/components/auth/AuthShell";
 import UiAuthForm from "@/components/auth/UiAuthForm";
+
+export const metadata: Metadata = {
+  title: "Register Organization — QueueFlow",
+  description: "Register your organization on QueueFlow to manage digital queues and appointments.",
+};
 
 export default function SignupPage() {
   return (
     <AuthShell
-      title="Create your account"
-      subtitle="Sign up with Google or email to get started with QueueFlow"
-      switchText="Already have an account?"
+      title="Register your organization"
+      subtitle="Set up QueueFlow for your clinic, office, or service center"
+      switchText="Already registered?"
       switchHref="/login"
-      switchLabel="Sign in"
+      switchLabel="Staff sign in"
     >
       <UiAuthForm mode="signup" />
     </AuthShell>

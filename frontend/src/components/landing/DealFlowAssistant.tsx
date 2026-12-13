@@ -5,7 +5,7 @@ import { Loader2, MessageSquare, RotateCcw, Send, Sparkles, X } from "lucide-rea
 import { ApiError } from "@/lib/api";
 import {
   ASSISTANT_SUGGESTED_QUESTIONS,
-  askDealFlowAssistant,
+  askQueueFlowAssistant,
   type AssistantMessage,
 } from "@/lib/assistant";
 
@@ -17,10 +17,10 @@ const WELCOME_MESSAGE: UiMessage = {
   id: "welcome",
   role: "assistant",
   content:
-    "Hi! I am the QueueFlow AI Assistant. Ask me how matching works, why companies may be excluded, how connection requests work, or how to explore QueueFlow.",
+    "Hi! I am the QueueFlow Guide. Ask me how digital tokens work, how appointments are booked, or how counters track live wait times.",
 };
 
-export default function DealFlowAssistant() {
+export default function QueueFlowAssistant() {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<UiMessage[]>([WELCOME_MESSAGE]);
   const [input, setInput] = useState("");
@@ -94,7 +94,7 @@ export default function DealFlowAssistant() {
     setLoading(true);
 
     try {
-      const res = await askDealFlowAssistant(trimmed, historyToSend);
+      const res = await askQueueFlowAssistant(trimmed, historyToSend);
       nextIdRef.current += 1;
       setMessages((prev) => [
         ...prev,
@@ -108,7 +108,7 @@ export default function DealFlowAssistant() {
       if (err instanceof ApiError) {
         setError(err.message);
       } else {
-        setError("Could not reach QueueFlow AI Assistant right now. Please try again.");
+        setError("Could not reach QueueFlow Guide right now. Please try again.");
       }
     } finally {
       setLoading(false);
@@ -135,7 +135,7 @@ export default function DealFlowAssistant() {
         <section
           id="queueflow-assistant-dialog"
           role="dialog"
-          aria-label="QueueFlow AI Assistant"
+          aria-label="QueueFlow Product Guide"
           className="df-assistant-popup"
         >
           <header className="df-assistant-header">
@@ -144,8 +144,8 @@ export default function DealFlowAssistant() {
                 <Sparkles size={14} />
               </span>
               <div className="min-w-0">
-                <h2 className="df-assistant-title">QueueFlow AI Assistant</h2>
-                <p className="df-assistant-subtitle">Product guide · No login required</p>
+                <h2 className="df-assistant-title">QueueFlow Guide</h2>
+                <p className="df-assistant-subtitle">Platform overview · No login required</p>
               </div>
             </div>
             <div className="df-assistant-head-actions">
@@ -168,7 +168,7 @@ export default function DealFlowAssistant() {
                   triggerRef.current?.focus();
                 }}
                 className="df-assistant-icon-btn"
-                aria-label="Close assistant"
+                aria-label="Close guide"
                 title="Close"
               >
                 <X size={16} />
@@ -209,7 +209,7 @@ export default function DealFlowAssistant() {
             {loading && (
               <div className="df-assistant-msg df-assistant-msg-bot df-assistant-loading">
                 <Loader2 size={14} className="animate-spin" />
-                <span>Thinking...</span>
+                <span>Checking...</span>
               </div>
             )}
 
@@ -228,10 +228,10 @@ export default function DealFlowAssistant() {
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask about matching, exclusions, or demo..."
+              placeholder="Ask about tokens, appointments, or counters..."
               maxLength={1000}
               disabled={loading}
-              aria-label="Ask QueueFlow AI a question"
+              aria-label="Ask QueueFlow Guide a question"
               className="df-assistant-input"
             />
             <button
@@ -247,14 +247,14 @@ export default function DealFlowAssistant() {
       )}
 
       <div className={`df-assistant-launcher ${open ? "df-assistant-launcher-open" : ""}`}>
-        {!open && <span className="df-assistant-tooltip">Ask QueueFlow AI</span>}
+        {!open && <span className="df-assistant-tooltip">QueueFlow Guide</span>}
         <button
           ref={triggerRef}
           type="button"
           onClick={() => setOpen((prev) => !prev)}
           aria-expanded={open}
           aria-controls="queueflow-assistant-dialog"
-          aria-label={open ? "Close QueueFlow AI Assistant" : "Ask QueueFlow AI"}
+          aria-label={open ? "Close QueueFlow Guide" : "Open QueueFlow Guide"}
           className="df-assistant-fab"
         >
           {open ? <X size={20} /> : <MessageSquare size={20} />}
