@@ -10,9 +10,11 @@ import {
   Clock,
   Copy,
   History,
+  Loader2,
   Lock,
   MonitorCheck,
   Pause,
+  Phone,
   Play,
   RefreshCw,
   Search,
@@ -33,6 +35,7 @@ import {
 } from "@/lib/backend-types";
 import {
   cancelCustomerToken,
+  cancelTokenOnServer,
   fetchTrackedTokenDetails,
   refreshLiveQueue,
   stepSimulatedQueue,
@@ -43,6 +46,7 @@ import { findTokenById, normalizeTokenId, type TokenStatus } from "@/lib/queue-m
 
 const HAS_CLERK_KEY = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
 const LIVE_POLL_INTERVAL_MS = 7000;
+const INDIAN_PHONE_REGEX = /^(?:\+91|91|0)?[6-9]\d{9}$/;
 
 const SAMPLE_IDS = [
   { id: "A-104", hint: "Waiting" },
@@ -156,6 +160,11 @@ function ApiTrackTokenView({
   const [lastUpdatedLabel, setLastUpdatedLabel] = useState("—");
   const [manualTick, setManualTick] = useState(0);
   const [copiedId, setCopiedId] = useState(false);
+  const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+  const [cancelPhone, setCancelPhone] = useState("");
+  const [isCancelling, setIsCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [cancelSuccess, setCancelSuccess] = useState<string | null>(null);
 
   const loadToken = useCallback(
     async (signal?: AbortSignal) => {
@@ -260,10 +269,78 @@ function ApiTrackTokenView({
     }
   }
 
+  async function handleConfirmCancel(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!token || isCancelling) return;
+
+    setCancelError(null);
+    const requiresPhoneVerification = historyAccess !== "granted";
+    const normalizedPhone = cancelPhone.trim().replace(/[\s-]/g, "");
+
+    if (requiresPhoneVerification && !INDIAN_PHONE_REGEX.test(normalizedPhone)) {
+      setCancelError("Enter the valid 10-digit Indian mobile number used during booking.");
+      return;
+    }
+
+    setIsCancelling(true);
+    try {
+      let authToken: string | null = null;
+      if (isAuthLoaded && isSignedIn) {
+        authToken = await getToken();
+      }
+
+      const updated = await cancelTokenOnServer(token.id, {
+        ...(requiresPhoneVerification ? { customerPhone: normalizedPhone } : {}),
+        authToken,
+      });
+
+      setToken(updated);
+      if (updated.updatedQueue && counterQueue) {
+        setCounterQueue({
+          ...counterQueue,
+          calledToken: updated.updatedQueue.calledToken,
+          totalWaiting: updated.updatedQueue.totalWaiting,
+          waitingTokens: updated.updatedQueue.waitingTokens,
+        });
+      }
+      setShowCancelConfirm(false);
+      setCancelPhone("");
+      setCancelSuccess(
+        `Token #${updated.displayToken} has been cancelled. Remaining queue positions and wait times are updated automatically.`
+      );
+      setLastUpdatedLabel(
+        new Date().toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        })
+      );
+
+      if (historyAccess === "granted") {
+        void loadToken();
+      }
+    } catch (err: unknown) {
+      setCancelError(
+        err instanceof ApiError
+          ? err.message
+          : "Unable to cancel token right now. Please try again."
+      );
+    } finally {
+      setIsCancelling(false);
+    }
+  }
+
   const uiStatus: TokenStatus = token ? mapBackendTokenStatus(token.status) : "waiting";
   const stageIndex = token ? getStageIndex(uiStatus) : -1;
-  const isTerminal = token?.status === "COMPLETED" || token?.status === "SKIPPED";
   const isSkipped = token?.status === "SKIPPED";
+  const isCancelled = token?.status === "CANCELLED";
+  const isTerminal =
+    token?.status === "COMPLETED" || isSkipped || isCancelled;
+  const canCancel = Boolean(
+    token &&
+      (token.status === "WAITING" ||
+        (token.status === "CALLED" && historyAccess === "granted"))
+  );
 
   const progressPercent = !token
     ? 0
@@ -271,7 +348,7 @@ function ApiTrackTokenView({
       ? 100
       : token.status === "CALLED"
         ? 72
-        : isSkipped
+        : isSkipped || isCancelled
           ? 0
           : Math.max(22, 65 - (token.queuePosition ?? 1) * 12);
 
@@ -436,8 +513,109 @@ function ApiTrackTokenView({
                   >
                     <RefreshCw size={13} /> Refresh
                   </button>
+                  {canCancel && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCancelError(null);
+                        setCancelSuccess(null);
+                        setShowCancelConfirm((prev) => !prev);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/35 bg-rose-500/15 px-3.5 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/25"
+                    >
+                      <XCircle size={13} /> Cancel Token
+                    </button>
+                  )}
                 </div>
               </div>
+
+              {cancelSuccess && (
+                <div
+                  role="status"
+                  className="mt-4 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-4 py-3 text-xs font-medium text-emerald-100"
+                >
+                  {cancelSuccess}
+                </div>
+              )}
+
+              {showCancelConfirm && canCancel && (
+                <form
+                  onSubmit={handleConfirmCancel}
+                  className="mt-4 space-y-3 rounded-xl border border-rose-400/35 bg-rose-500/10 p-4"
+                >
+                  <div className="flex flex-col gap-1">
+                    <div className="text-xs font-semibold text-rose-100">
+                      Confirm cancellation for Token #{token.displayToken}
+                    </div>
+                    <p className="text-xs text-rose-100/75">
+                      {historyAccess === "granted"
+                        ? "This will immediately remove the token from the active queue and update waiting positions for all remaining visitors."
+                        : "Enter the mobile number used when booking this token to verify ownership and leave the queue."}
+                    </p>
+                  </div>
+
+                  {historyAccess !== "granted" && (
+                    <div className="max-w-xs">
+                      <label htmlFor="cancel-token-phone" className="sr-only">
+                        Booking mobile number
+                      </label>
+                      <div className="relative">
+                        <Phone
+                          size={13}
+                          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-white/45"
+                        />
+                        <input
+                          id="cancel-token-phone"
+                          type="tel"
+                          required
+                          value={cancelPhone}
+                          onChange={(e) => {
+                            setCancelPhone(e.target.value);
+                            if (cancelError) setCancelError(null);
+                          }}
+                          placeholder="Registered 10-digit mobile"
+                          className="h-9 w-full rounded-xl border border-white/15 bg-[#0e0e12] pl-8 pr-3 text-xs text-white placeholder:text-white/40 focus:border-rose-300 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {cancelError && (
+                    <p role="alert" className="text-xs font-medium text-rose-200">
+                      {cancelError}
+                    </p>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="submit"
+                      disabled={isCancelling}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-rose-400 disabled:opacity-60"
+                    >
+                      {isCancelling ? (
+                        <>
+                          <Loader2 size={13} className="animate-spin" /> Cancelling...
+                        </>
+                      ) : (
+                        <>
+                          <XCircle size={13} /> Confirm Cancellation
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isCancelling}
+                      onClick={() => {
+                        setShowCancelConfirm(false);
+                        setCancelError(null);
+                      }}
+                      className="rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2 text-xs font-medium text-white/80 hover:bg-white/10"
+                    >
+                      Keep Token
+                    </button>
+                  </div>
+                </form>
+              )}
 
               {token.status === "CALLED" && (
                 <div
@@ -460,16 +638,18 @@ function ApiTrackTokenView({
                         ? "Visit completed"
                         : isSkipped
                           ? "Token skipped"
-                          : token.queuePosition !== null
-                            ? `Queue position #${token.queuePosition}`
-                            : "Waiting in queue"}
+                          : isCancelled
+                            ? "Token cancelled"
+                            : token.queuePosition !== null
+                              ? `Queue position #${token.queuePosition}`
+                              : "Waiting in queue"}
                   </span>
                 </div>
 
                 <div className="h-2.5 w-full overflow-hidden rounded-full bg-white/10">
                   <div
                     className={`h-full rounded-full transition-all duration-500 ${
-                      isSkipped
+                      isSkipped || isCancelled
                         ? "bg-rose-400/60"
                         : "bg-gradient-to-r from-indigo-500 via-sky-400 to-emerald-400"
                     }`}
@@ -477,7 +657,7 @@ function ApiTrackTokenView({
                   />
                 </div>
 
-                {!isSkipped && (
+                {!isSkipped && !isCancelled && (
                   <div className="grid grid-cols-4 gap-1.5 pt-1">
                     {PROGRESS_STAGES.map((stage, idx) => {
                       const reached = stageIndex >= idx;
@@ -536,9 +716,11 @@ function ApiTrackTokenView({
                       ? "Completed"
                       : isSkipped
                         ? "Skipped"
-                        : token.queuePosition != null
-                          ? `#${token.queuePosition}`
-                          : "—"
+                        : isCancelled
+                          ? "Cancelled"
+                          : token.queuePosition != null
+                            ? `#${token.queuePosition}`
+                            : "—"
                 }
                 hint={
                   token.status === "WAITING" && token.queuePosition != null
@@ -564,6 +746,22 @@ function ApiTrackTokenView({
                 icon={<MonitorCheck size={15} />}
               />
             </div>
+
+            {isCancelled && (
+              <StateNotice
+                kind="empty"
+                title="This token has been CANCELLED"
+                message="You have left the waiting queue. Remaining tokens have been moved up automatically."
+                action={
+                  <Link
+                    href="/book"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-white px-4 py-2 text-xs font-semibold text-[#050505] hover:bg-white/90"
+                  >
+                    Book Another Token <ArrowRight size={13} />
+                  </Link>
+                }
+              />
+            )}
 
             {isSkipped && (
               <StateNotice

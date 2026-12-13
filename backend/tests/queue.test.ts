@@ -580,4 +580,132 @@ describe("QueueFlow Milestone 4: Queue Engine", () => {
     assert.equal(finalEvents.length, 3);
     assert.equal(finalEvents[2].newStatus, finalToken.status);
   });
+
+  it("recalculates queue positions and ETAs automatically on customer cancel and staff WAITING skip, enforces ownership and terminal rules, and serializes concurrent cancel/skip", async () => {
+    const book = (name: string, phone: string, targetCounterId: string) =>
+      requestJson<TokenDto>(testBaseUrl, "/api/tokens", {
+        method: "POST",
+        body: JSON.stringify({
+          customerName: name,
+          customerPhone: phone,
+          serviceId,
+          counterId: targetCounterId,
+        }),
+      });
+
+    const [aRes, bRes, cRes, dRes, otherCounterRes] = await Promise.all([
+      book("Queue A", "9811111111", counter1Id),
+      book("Queue B", "9822222222", counter1Id),
+      book("Queue C", "9833333333", counter1Id),
+      book("Queue D", "9844444444", counter1Id),
+      book("Other Counter", "9855555555", counter2Id),
+    ]);
+
+    for (const r of [aRes, bRes, cRes, dRes, otherCounterRes]) {
+      assert.equal(r.status, 201);
+      createdTokenIds.push(r.body.data!.id);
+    }
+
+    const aId = aRes.body.data!.id;
+    const bId = bRes.body.data!.id;
+    const cId = cRes.body.data!.id;
+    const dId = dRes.body.data!.id;
+    const otherId = otherCounterRes.body.data!.id;
+
+    // Unauthorized customer cancel with wrong mobile number rejected (403)
+    const wrongPhoneCancel = await requestJson(realBaseUrl, `/api/tokens/${bId}/cancel`, {
+      method: "POST",
+      body: JSON.stringify({ customerPhone: "9899999999" }),
+    });
+    assert.equal(wrongPhoneCancel.status, 403);
+
+    // Customer cancels WAITING token B with matching mobile (+91 format accepted)
+    const cancelB = await requestJson<TokenDto>(realBaseUrl, `/api/tokens/${bId}/cancel`, {
+      method: "POST",
+      body: JSON.stringify({ customerPhone: "+919822222222" }),
+    });
+    assert.equal(cancelB.status, 200);
+    assert.equal(cancelB.body.data?.status, "CANCELLED");
+    assert.equal(cancelB.body.data?.queuePosition, null);
+    assert.equal(cancelB.body.data?.estimatedWaitMinutes, null);
+
+    // Cancelled token B disappears from queue; C and D move up with recalculated ETAs
+    const qAfterCancel = await requestJson<QueueDto>(realBaseUrl, `/api/queue/${counter1Id}`);
+    assert.equal(qAfterCancel.status, 200);
+    assert.equal(qAfterCancel.body.data?.waitingTokens.some((t) => t.id === bId), false);
+
+    const [cTrack1, dTrack1] = await Promise.all([
+      requestJson<TokenDto>(realBaseUrl, `/api/tokens/${cId}`),
+      requestJson<TokenDto>(realBaseUrl, `/api/tokens/${dId}`),
+    ]);
+    assert.equal(cTrack1.body.data?.queuePosition, 2);
+    assert.equal(cTrack1.body.data?.estimatedWaitMinutes, 10);
+    assert.equal(dTrack1.body.data?.queuePosition, 3);
+    assert.equal(dTrack1.body.data?.estimatedWaitMinutes, 20);
+
+    // Already cancelled token cannot be cancelled again (409)
+    const repeatCancelB = await requestJson(realBaseUrl, `/api/tokens/${bId}/cancel`, {
+      method: "POST",
+      body: JSON.stringify({ customerPhone: "9822222222" }),
+    });
+    assert.equal(repeatCancelB.status, 409);
+
+    // Staff skips WAITING token A directly -> SKIPPED, remaining tokens C and D shift again
+    const skipWaitingA = await requestJson<TokenDto>(testBaseUrl, `/api/tokens/${aId}/skip`, {
+      method: "POST",
+    });
+    assert.equal(skipWaitingA.status, 200);
+    assert.equal(skipWaitingA.body.data?.status, "SKIPPED");
+
+    const [cTrack2, dTrack2, otherTrack] = await Promise.all([
+      requestJson<TokenDto>(realBaseUrl, `/api/tokens/${cId}`),
+      requestJson<TokenDto>(realBaseUrl, `/api/tokens/${dId}`),
+      requestJson<TokenDto>(realBaseUrl, `/api/tokens/${otherId}`),
+    ]);
+    assert.equal(cTrack2.body.data?.queuePosition, 1);
+    assert.equal(cTrack2.body.data?.estimatedWaitMinutes, 0);
+    assert.equal(dTrack2.body.data?.queuePosition, 2);
+    assert.equal(dTrack2.body.data?.estimatedWaitMinutes, 10);
+    assert.equal(otherTrack.body.data?.status, "WAITING");
+
+    // Concurrent cancel + skip on WAITING token C -> exactly one 200, one 409
+    const [concCancelC, concSkipC] = await Promise.all([
+      requestJson<TokenDto>(realBaseUrl, `/api/tokens/${cId}/cancel`, {
+        method: "POST",
+        body: JSON.stringify({ customerPhone: "9833333333" }),
+      }),
+      requestJson<TokenDto>(testBaseUrl, `/api/tokens/${cId}/skip`, {
+        method: "POST",
+      }),
+    ]);
+    assert.deepEqual([concCancelC.status, concSkipC.status].sort((a, b) => a - b), [200, 409]);
+
+    // Token history records WAITING -> CANCELLED for B
+    const bHistory = await prisma.tokenEvent.findMany({
+      where: { tokenId: bId },
+      orderBy: { createdAt: "asc" },
+    });
+    assert.deepEqual(
+      bHistory.map((e) => [e.previousStatus, e.newStatus]),
+      [
+        [null, "WAITING"],
+        ["WAITING", "CANCELLED"],
+      ]
+    );
+
+    // Complete D after calling -> rejecting cancellation on COMPLETED token (409)
+    const callD = await requestJson<TokenDto>(testBaseUrl, `/api/counters/${counter1Id}/call-next`, {
+      method: "POST",
+    });
+    assert.equal(callD.status, 200);
+    const completeD = await requestJson<TokenDto>(testBaseUrl, `/api/tokens/${dId}/complete`, {
+      method: "POST",
+    });
+    assert.equal(completeD.status, 200);
+    const cancelCompletedD = await requestJson(realBaseUrl, `/api/tokens/${dId}/cancel`, {
+      method: "POST",
+      body: JSON.stringify({ customerPhone: "9844444444" }),
+    });
+    assert.equal(cancelCompletedD.status, 409);
+  });
 });

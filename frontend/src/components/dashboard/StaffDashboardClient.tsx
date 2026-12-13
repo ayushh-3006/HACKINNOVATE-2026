@@ -16,6 +16,7 @@ import {
   SkipForward,
   Ticket,
   Users,
+  XCircle,
 } from "lucide-react";
 import OrganizationSetupPanel from "@/components/dashboard/OrganizationSetupPanel";
 import StaffShell, { type StaffSection } from "@/components/layout/StaffShell";
@@ -25,6 +26,7 @@ import type { BackendTokenStatus } from "@/lib/backend-types";
 import {
   fetchStaffDashboardBundle,
   requestCallNextToken,
+  requestCancelToken,
   requestCompleteToken,
   requestSkipToken,
   requestUpdateCounterStatus,
@@ -235,8 +237,16 @@ function StaffDashboardView({
   function handleSkip(tokenId: string, displayToken: string) {
     void runAuthenticatedAction(
       `skip-${tokenId}`,
-      `Token #${displayToken} marked as Skipped.`,
+      `Token #${displayToken} marked as Skipped. Queue positions updated automatically.`,
       (token) => requestSkipToken(tokenId, token)
+    );
+  }
+
+  function handleCancel(tokenId: string, displayToken: string) {
+    void runAuthenticatedAction(
+      `cancel-${tokenId}`,
+      `Token #${displayToken} marked as Cancelled. Queue positions updated automatically.`,
+      (token) => requestCancelToken(tokenId, token)
     );
   }
 
@@ -504,6 +514,7 @@ function StaffDashboardView({
                       onCallNext={handleCallNext}
                       onComplete={handleComplete}
                       onSkip={handleSkip}
+                      onCancel={handleCancel}
                       onToggleStatus={handleToggleCounterStatus}
                     />
                   </SurfaceCard>
@@ -518,6 +529,7 @@ function StaffDashboardView({
                       onFilterChange={updateFilters}
                       onComplete={handleComplete}
                       onSkip={handleSkip}
+                      onCancel={handleCancel}
                     />
                   </SurfaceCard>
                 </>
@@ -534,6 +546,7 @@ function StaffDashboardView({
                     onFilterChange={updateFilters}
                     onComplete={handleComplete}
                     onSkip={handleSkip}
+                    onCancel={handleCancel}
                   />
                 </SurfaceCard>
               )}
@@ -553,6 +566,7 @@ function StaffDashboardView({
                     onCallNext={handleCallNext}
                     onComplete={handleComplete}
                     onSkip={handleSkip}
+                    onCancel={handleCancel}
                     onToggleStatus={handleToggleCounterStatus}
                   />
                 </SurfaceCard>
@@ -583,6 +597,7 @@ function CountersGrid({
   onCallNext,
   onComplete,
   onSkip,
+  onCancel,
   onToggleStatus,
 }: {
   counters: StaffCounterSnapshot[];
@@ -591,6 +606,7 @@ function CountersGrid({
   onCallNext: (counter: StaffCounterSnapshot) => void;
   onComplete: (tokenId: string, displayToken: string) => void;
   onSkip: (tokenId: string, displayToken: string) => void;
+  onCancel: (tokenId: string, displayToken: string) => void;
   onToggleStatus: (counter: StaffCounterSnapshot) => void;
 }) {
   if (counters.length === 0) {
@@ -697,6 +713,14 @@ function CountersGrid({
                     >
                       <SkipForward size={12} /> Skip
                     </button>
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() => onCancel(called.id, called.displayToken)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-400/35 bg-rose-500/15 px-2.5 py-1.5 text-xs font-medium text-rose-200 hover:bg-rose-500/25 disabled:opacity-50"
+                    >
+                      <XCircle size={12} /> Cancel
+                    </button>
                   </>
                 )}
 
@@ -726,6 +750,7 @@ function RecentTokensSection({
   onFilterChange,
   onComplete,
   onSkip,
+  onCancel,
 }: {
   recentTokens: StaffRecentTokensPage | null;
   counters: StaffCounterSnapshot[];
@@ -735,6 +760,7 @@ function RecentTokensSection({
   onFilterChange: (patch: Partial<RecentTokensFilterParams>) => void;
   onComplete: (tokenId: string, displayToken: string) => void;
   onSkip: (tokenId: string, displayToken: string) => void;
+  onCancel: (tokenId: string, displayToken: string) => void;
 }) {
   const items: StaffRecentTokenItem[] = recentTokens?.items ?? [];
   const pagination = recentTokens?.pagination ?? {
@@ -750,8 +776,8 @@ function RecentTokensSection({
         <div>
           <h2 className="text-base font-semibold text-white">Recent Tokens</h2>
           <p className="mt-0.5 text-xs text-white/60">
-            Filter by token status, counter, or service. Complete and Skip are enabled only for
-            CALLED tokens.
+            Filter by token status, counter, or service. Waiting tokens can be skipped or
+            cancelled directly; called tokens can be completed, skipped, or cancelled.
           </p>
         </div>
 
@@ -771,6 +797,7 @@ function RecentTokensSection({
             <option value="CALLED">CALLED</option>
             <option value="COMPLETED">COMPLETED</option>
             <option value="SKIPPED">SKIPPED</option>
+            <option value="CANCELLED">CANCELLED</option>
           </select>
 
           <select
@@ -855,6 +882,7 @@ function RecentTokensSection({
               <tbody className="divide-y divide-white/10">
                 {items.map((item) => {
                   const isCalled = item.backendStatus === "CALLED";
+                  const isWaiting = item.backendStatus === "WAITING";
                   return (
                     <tr key={item.id} className="transition hover:bg-white/[0.02]">
                       <td className="px-4 py-3 font-mono font-semibold text-white">
@@ -897,11 +925,36 @@ function RecentTokensSection({
                               >
                                 <SkipForward size={12} /> Skip
                               </button>
+                              <button
+                                type="button"
+                                disabled={busyAction !== null}
+                                onClick={() => onCancel(item.id, item.displayToken)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-rose-400/35 bg-rose-500/15 px-2.5 py-1.5 text-[11px] font-medium text-rose-200 hover:bg-rose-500/25 disabled:opacity-50"
+                              >
+                                <XCircle size={12} /> Cancel
+                              </button>
+                            </>
+                          ) : isWaiting ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={busyAction !== null}
+                                onClick={() => onSkip(item.id, item.displayToken)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-medium text-white/75 hover:bg-white/10 disabled:opacity-50"
+                              >
+                                <SkipForward size={12} /> Skip
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyAction !== null}
+                                onClick={() => onCancel(item.id, item.displayToken)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-rose-400/35 bg-rose-500/15 px-2.5 py-1.5 text-[11px] font-medium text-rose-200 hover:bg-rose-500/25 disabled:opacity-50"
+                              >
+                                <XCircle size={12} /> Cancel
+                              </button>
                             </>
                           ) : (
-                            <span className="text-[11px] text-white/40">
-                              {item.backendStatus === "WAITING" ? "Call via counter" : "Closed"}
-                            </span>
+                            <span className="text-[11px] text-white/40">Closed</span>
                           )}
                         </div>
                       </td>

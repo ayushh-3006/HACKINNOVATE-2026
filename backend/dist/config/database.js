@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.prisma = void 0;
+exports.databaseAdapter = exports.prisma = void 0;
 exports.getPrismaClient = getPrismaClient;
 exports.checkDatabaseConnection = checkDatabaseConnection;
 exports.disconnectDatabase = disconnectDatabase;
@@ -23,11 +23,16 @@ function createPrismaClient() {
     return new client_1.PrismaClient({ adapter });
 }
 exports.prisma = createPrismaClient();
+exports.databaseAdapter = {
+    getClient() {
+        if (!exports.prisma) {
+            throw new AppError_js_1.AppError("Database is not configured", 503, "DATABASE_NOT_CONFIGURED");
+        }
+        return exports.prisma;
+    },
+};
 function getPrismaClient() {
-    if (!exports.prisma) {
-        throw new AppError_js_1.AppError("Database is not configured", 503, "DATABASE_NOT_CONFIGURED");
-    }
-    return exports.prisma;
+    return exports.databaseAdapter.getClient();
 }
 async function checkDatabaseConnection() {
     if (!exports.prisma) {
