@@ -42,6 +42,8 @@ interface FieldErrors {
   preferredSlotTime?: string;
 }
 
+const INDIAN_PHONE_REGEX = /^(?:\+91|91|0)?[6-9]\d{9}$/;
+
 const STEP_LABELS: { step: BookingStep; title: string }[] = [
   { step: 1, title: "Select Service" },
   { step: 2, title: "Select Counter" },
@@ -49,17 +51,12 @@ const STEP_LABELS: { step: BookingStep; title: string }[] = [
   { step: 4, title: "Digital Token" },
 ];
 
-function getServiceIcon(serviceId: string) {
-  switch (serviceId) {
-    case "banking":
-      return Building2;
-    case "support":
-      return Headphones;
-    case "verification":
-      return FileCheck2;
-    default:
-      return HelpCircle;
-  }
+function getServiceIcon(serviceName: string) {
+  const key = serviceName.toLowerCase();
+  if (key.includes("bank")) return Building2;
+  if (key.includes("support")) return Headphones;
+  if (key.includes("verif") || key.includes("doc")) return FileCheck2;
+  return HelpCircle;
 }
 
 export default function BookTokenClient() {
@@ -70,6 +67,9 @@ export default function BookTokenClient() {
 
   const [step, setStep] = useState<BookingStep>(1);
   const [selectedServiceId, setSelectedServiceId] = useState<string>("");
+  const [serviceCounters, setServiceCounters] = useState<ServiceCounter[]>([]);
+  const [countersLoading, setCountersLoading] = useState(false);
+  const [countersError, setCountersError] = useState<string | null>(null);
   const [selectedCounterId, setSelectedCounterId] = useState<string>("");
 
   const [fullName, setFullName] = useState("");
@@ -85,16 +85,11 @@ export default function BookTokenClient() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [confirmation, setConfirmation] = useState<BookingConfirmation | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
-  const [serviceCounters, setServiceCounters] = useState<ServiceCounter[] | null>(null);
-  const [countersLoading, setCountersLoading] = useState(false);
-  const [countersError, setCountersError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
 
     async function load() {
-      setOptionsLoading(true);
-      setOptionsError(null);
       try {
         const data = await fetchBookingOptions();
         if (cancelled) return;
@@ -107,9 +102,13 @@ export default function BookTokenClient() {
           data.counters.find((c) => c.status === "active" && c.serviceId === defaultService) ??
           data.counters.find((c) => c.status === "active");
         setSelectedCounterId((prev) => prev || firstActiveCounter?.id || "");
+        setServiceCounters(
+          data.counters.filter((c) => !defaultService || c.serviceId === defaultService)
+        );
 
         const firstOpenSlot = data.slots.find((s) => s.remaining > 0);
         setPreferredSlotTime((prev) => prev || firstOpenSlot?.time || "");
+        setOptionsError(null);
       } catch (err: unknown) {
         if (cancelled) return;
         setOptionsError(
@@ -130,10 +129,11 @@ export default function BookTokenClient() {
 
   const services = useMemo(() => options?.services ?? [], [options]);
   const counters = useMemo(
-    () => serviceCounters ?? options?.counters ?? [],
+    () => (serviceCounters.length > 0 ? serviceCounters : options?.counters ?? []),
     [serviceCounters, options]
   );
   const slots = useMemo(() => options?.slots ?? [], [options]);
+  const isLiveApi = options?.dataSource === "api";
 
   const selectedService = useMemo(
     () => services.find((s) => s.id === selectedServiceId) ?? services[0] ?? null,
@@ -145,85 +145,49 @@ export default function BookTokenClient() {
     [counters, selectedCounterId]
   );
 
-  useEffect(() => {
-    if (!selectedServiceId || options?.dataSource !== "api") {
-      return;
-    }
-
-    let cancelled = false;
-    async function loadCountersForService() {
-      try {
-        const result = await fetchServiceCounters(selectedServiceId);
-        if (cancelled) return;
-        setServiceCounters(result.counters);
-        setCountersError(null);
-        const firstActive = result.counters.find((c) => c.status === "active");
-        setSelectedCounterId((prev) =>
-          result.counters.some((c) => c.id === prev && c.status === "active")
-            ? prev
-            : firstActive?.id ?? ""
-        );
-      } catch (err: unknown) {
-        if (cancelled) return;
-        setServiceCounters([]);
-        setCountersError(
-          err instanceof Error
-            ? err.message
-            : "Could not load counters for the selected service."
-        );
-      } finally {
-        if (!cancelled) setCountersLoading(false);
-      }
-    }
-
-    void loadCountersForService();
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedServiceId, options?.dataSource]);
-
   const sortedCounters = useMemo(() => {
-    if (!selectedService) return counters;
-    const filtered =
-      options?.dataSource === "api"
-        ? counters.filter((c) => c.serviceId === selectedService.id)
-        : counters;
-    return [...filtered].sort((a, b) => {
-      const aMatch =
-        a.serviceId === selectedService.id || selectedService.activeCounters.includes(a.name);
-      const bMatch =
-        b.serviceId === selectedService.id || selectedService.activeCounters.includes(b.name);
-      if (aMatch !== bMatch) return aMatch ? -1 : 1;
+    const base = serviceCounters.length > 0 || isLiveApi ? serviceCounters : counters;
+    if (!selectedService) return base;
+    return [...base].sort((a, b) => {
       if (a.status !== b.status) return a.status === "active" ? -1 : 1;
       return a.waitingCount - b.waitingCount;
     });
-  }, [counters, selectedService, options?.dataSource]);
+  }, [serviceCounters, counters, selectedService, isLiveApi]);
+
+  async function loadCountersForSelectedService(serviceId: string) {
+    setCountersLoading(true);
+    setCountersError(null);
+    try {
+      const result = await fetchServiceCounters(serviceId);
+      setServiceCounters(result.counters);
+      const firstActive = result.counters.find((c) => c.status === "active");
+      setSelectedCounterId(firstActive?.id ?? "");
+    } catch (err: unknown) {
+      setCountersError(
+        err instanceof Error
+          ? err.message
+          : "Unable to load counters for the selected service."
+      );
+      setServiceCounters([]);
+      setSelectedCounterId("");
+    } finally {
+      setCountersLoading(false);
+    }
+  }
 
   function handleSelectService(serviceId: string) {
     setSelectedServiceId(serviceId);
     setSubmitError(null);
-    if (options?.dataSource === "api" && serviceId !== selectedServiceId) {
-      setCountersLoading(true);
-      setCountersError(null);
-    }
-    const service = services.find((s) => s.id === serviceId);
-    const matchingActive = counters.find(
-      (c) =>
-        c.status === "active" &&
-        (c.serviceId === serviceId || service?.activeCounters.includes(c.name))
-    );
-    if (matchingActive) {
-      setSelectedCounterId(matchingActive.id);
-    }
   }
 
-  function handleNextFromStep1() {
+  async function handleNextFromStep1() {
     if (!selectedService) {
       setSubmitError("Please select a service to continue.");
       return;
     }
     setSubmitError(null);
     setStep(2);
+    await loadCountersForSelectedService(selectedService.id);
   }
 
   function handleNextFromStep2() {
@@ -238,16 +202,17 @@ export default function BookTokenClient() {
   function validateStep3(): FieldErrors {
     const errors: FieldErrors = {};
     const trimmedName = fullName.trim();
-    const compactPhone = mobileNumber.trim().replace(/[\s-]/g, "");
+    const normalizedPhone = mobileNumber.trim().replace(/[\s-]/g, "");
 
-    if (trimmedName.length < 2) {
-      errors.fullName = "Please enter your full name (at least 2 characters).";
-    } else if (!/^[a-zA-Z\s.'-]+$/.test(trimmedName)) {
-      errors.fullName = "Name should only contain letters, spaces, or basic punctuation.";
+    if (trimmedName.length < 1) {
+      errors.fullName = "Customer name is required.";
+    } else if (trimmedName.length > 120) {
+      errors.fullName = "Customer name cannot exceed 120 characters.";
     }
 
-    if (!/^(?:\+91|91|0)?[6-9]\d{9}$/.test(compactPhone)) {
-      errors.mobileNumber = "Enter a valid 10-digit Indian mobile number (e.g. 9876543210 or +91 9876543210).";
+    if (!INDIAN_PHONE_REGEX.test(normalizedPhone)) {
+      errors.mobileNumber =
+        "Enter a valid Indian mobile number (e.g. 9876543210 or +91 98765 43210).";
     }
 
     if (
@@ -263,9 +228,7 @@ export default function BookTokenClient() {
 
   async function handleSubmitDetails(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (isSubmitting || confirmation) {
-      return;
-    }
+    if (isSubmitting) return;
 
     const errors = validateStep3();
     setFieldErrors(errors);
@@ -289,11 +252,13 @@ export default function BookTokenClient() {
         counterId: selectedCounter.id,
         fullName: fullName.trim(),
         mobileNumber: mobileNumber.trim(),
-        appointmentPreference,
+        appointmentPreference: isLiveApi ? "walk-in" : appointmentPreference,
         preferredSlotTime:
-          appointmentPreference === "appointment" ? preferredSlotTime : undefined,
-        isPriority,
-        notes: notes.trim() || undefined,
+          !isLiveApi && appointmentPreference === "appointment"
+            ? preferredSlotTime
+            : undefined,
+        isPriority: isLiveApi ? undefined : isPriority,
+        notes: isLiveApi ? undefined : notes.trim() || undefined,
       });
 
       setConfirmation(result);
@@ -345,11 +310,12 @@ export default function BookTokenClient() {
               <Ticket size={12} /> Digital Booking &amp; Token
             </span>
             <h1 className="mt-3 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-              Book an Appointment or Generate Your Token
+              Generate Your Digital Queue Token
             </h1>
             <p className="mt-1.5 max-w-2xl text-sm text-white/65">
-              {ORGANIZATION_INFO.name} · {ORGANIZATION_INFO.branch}. Follow the steps below to pick
-              your service, choose an available counter, and receive your live tracking token.
+              {isLiveApi
+                ? "Select an active service and available counter to receive your live digital queue token."
+                : `${ORGANIZATION_INFO.name} · ${ORGANIZATION_INFO.branch}. Follow the steps below to pick your service, choose a counter, and receive your live tracking token.`}
             </p>
           </div>
           <Link
@@ -398,7 +364,7 @@ export default function BookTokenClient() {
           <StateNotice
             kind="loading"
             title="Loading available services and counters"
-            message="Checking live counter availability and appointment slots..."
+            message="Checking active service categories and counter availability..."
           />
         ) : optionsError ? (
           <StateNotice
@@ -408,7 +374,11 @@ export default function BookTokenClient() {
             action={
               <button
                 type="button"
-                onClick={() => setReloadKey((k) => k + 1)}
+                onClick={() => {
+                  setOptionsLoading(true);
+                  setOptionsError(null);
+                  setReloadKey((k) => k + 1);
+                }}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300/35 bg-rose-400/15 px-3.5 py-2 text-xs font-semibold text-rose-100 hover:bg-rose-400/25"
               >
                 <RefreshCw size={13} /> Retry
@@ -418,15 +388,27 @@ export default function BookTokenClient() {
         ) : services.length === 0 ? (
           <StateNotice
             kind="empty"
-            title="No services are currently accepting tokens"
-            message="Please check back shortly or view the live queue board for branch updates."
+            title="No active services are available right now"
+            message="The service center currently has no active services configured for digital tokens. Please check back later or contact staff."
             action={
-              <Link
-                href="/queue"
-                className="rounded-xl bg-white px-4 py-2 text-xs font-semibold text-[#050505]"
-              >
-                View Live Queue
-              </Link>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOptionsLoading(true);
+                    setReloadKey((k) => k + 1);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/10"
+                >
+                  <RefreshCw size={13} /> Refresh Services
+                </button>
+                <Link
+                  href="/queue"
+                  className="rounded-xl bg-white px-4 py-2 text-xs font-semibold text-[#050505]"
+                >
+                  View Live Queue
+                </Link>
+              </div>
             }
           />
         ) : (
@@ -463,7 +445,7 @@ export default function BookTokenClient() {
 
                 <div className="mt-5 grid gap-3 sm:grid-cols-2">
                   {services.map((service) => {
-                    const Icon = getServiceIcon(service.id);
+                    const Icon = getServiceIcon(service.name);
                     const isSelected = service.id === selectedServiceId;
                     return (
                       <button
@@ -490,7 +472,9 @@ export default function BookTokenClient() {
                             <div>
                               <h3 className="text-sm font-semibold text-white">{service.name}</h3>
                               <div className="mt-0.5 text-[11px] text-white/55">
-                                {service.activeCounters.join(" · ")}
+                                {service.activeCounters.length > 0
+                                  ? service.activeCounters.join(" · ")
+                                  : "Check counters in next step"}
                               </div>
                             </div>
                           </div>
@@ -513,7 +497,7 @@ export default function BookTokenClient() {
                   </div>
                   <button
                     type="button"
-                    onClick={handleNextFromStep1}
+                    onClick={() => void handleNextFromStep1()}
                     className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-xs font-semibold text-[#050505] transition hover:bg-white/90"
                   >
                     Continue to Counter Selection <ArrowRight size={14} />
@@ -543,23 +527,25 @@ export default function BookTokenClient() {
                     <StateNotice
                       kind="loading"
                       title="Loading counters for selected service"
-                      message="Checking active service counters and live queue wait times..."
+                      message="Fetching active counters and current queue depth..."
                     />
                   </div>
                 ) : countersError ? (
                   <div className="mt-5">
                     <StateNotice
                       kind="error"
-                      title="Could not load counters"
+                      title="Failed to load counters"
                       message={countersError}
                       action={
-                        <button
-                          type="button"
-                          onClick={() => setReloadKey((k) => k + 1)}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300/35 bg-rose-400/15 px-3.5 py-2 text-xs font-semibold text-rose-100 hover:bg-rose-400/25"
-                        >
-                          <RefreshCw size={13} /> Retry
-                        </button>
+                        selectedService && (
+                          <button
+                            type="button"
+                            onClick={() => void loadCountersForSelectedService(selectedService.id)}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300/35 bg-rose-400/15 px-3.5 py-2 text-xs font-semibold text-rose-100 hover:bg-rose-400/25"
+                          >
+                            <RefreshCw size={13} /> Retry
+                          </button>
+                        )
                       }
                     />
                   </div>
@@ -567,8 +553,8 @@ export default function BookTokenClient() {
                   <div className="mt-5">
                     <StateNotice
                       kind="empty"
-                      title="No counters available"
-                      message="All service counters are currently offline. Please try again later."
+                      title="No active counters for this service"
+                      message="No counters are currently active for the selected service. Please choose another service or try again later."
                     />
                   </div>
                 ) : (
@@ -576,10 +562,6 @@ export default function BookTokenClient() {
                     {sortedCounters.map((counter) => {
                       const isActive = counter.status === "active";
                       const isSelected = counter.id === selectedCounterId && isActive;
-                      const isRecommended =
-                        selectedService &&
-                        (counter.serviceId === selectedService.id ||
-                          selectedService.activeCounters.includes(counter.name));
                       const estCounterWait =
                         Math.max(1, counter.waitingCount + 1) * counter.avgServiceMins;
 
@@ -608,11 +590,6 @@ export default function BookTokenClient() {
                                   {counter.name}
                                 </span>
                                 <StatusBadge variant={counter.status} />
-                                {isRecommended && isActive && (
-                                  <span className="rounded-full border border-indigo-400/30 bg-indigo-500/15 px-2 py-0.5 text-[10px] font-semibold text-indigo-200">
-                                    Recommended
-                                  </span>
-                                )}
                               </div>
                               <div className="mt-1 text-xs text-white/60">
                                 {counter.desk} · {counter.staffName}
@@ -659,8 +636,9 @@ export default function BookTokenClient() {
                   </button>
                   <button
                     type="button"
+                    disabled={!selectedCounter || selectedCounter.status !== "active"}
                     onClick={handleNextFromStep2}
-                    className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-xs font-semibold text-[#050505] transition hover:bg-white/90"
+                    className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-xs font-semibold text-[#050505] transition hover:bg-white/90 disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     Continue to Details <ArrowRight size={14} />
                   </button>
@@ -674,7 +652,7 @@ export default function BookTokenClient() {
                 <SurfaceCard className="lg:col-span-2">
                   <h2 className="text-lg font-semibold text-white">Step 3: Customer Details</h2>
                   <p className="mt-0.5 text-xs text-white/60">
-                    Enter your contact information and preferred check-in option.
+                    Enter your name and Indian mobile number to generate your digital token.
                   </p>
 
                   <form onSubmit={handleSubmitDetails} noValidate className="mt-5 space-y-4">
@@ -695,6 +673,7 @@ export default function BookTokenClient() {
                             id="booking-full-name"
                             type="text"
                             required
+                            maxLength={120}
                             value={fullName}
                             onChange={(e) => {
                               setFullName(e.target.value);
@@ -761,18 +740,13 @@ export default function BookTokenClient() {
                       >
                         Selected service
                       </label>
-                      <select
+                      <input
                         id="booking-service-select"
-                        value={selectedServiceId}
-                        onChange={(e) => handleSelectService(e.target.value)}
-                        className="h-10 w-full rounded-xl border border-white/12 bg-[#15151b] px-3 text-sm text-white focus:border-indigo-400 focus:outline-none"
-                      >
-                        {services.map((service) => (
-                          <option key={service.id} value={service.id}>
-                            {service.name} (~{service.avgMinutes} min avg.)
-                          </option>
-                        ))}
-                      </select>
+                        type="text"
+                        readOnly
+                        value={`${selectedService?.name ?? ""} (${selectedCounter?.name ?? ""})`}
+                        className="h-10 w-full rounded-xl border border-white/10 bg-[#15151b]/70 px-3 text-sm text-white/85 focus:outline-none"
+                      />
                     </div>
 
                     {options?.supportsAppointments && (
@@ -870,7 +844,7 @@ export default function BookTokenClient() {
                       </div>
                     )}
 
-                    {options?.dataSource !== "api" && (
+                    {!isLiveApi && (
                       <>
                         <div>
                           <label
@@ -949,25 +923,17 @@ export default function BookTokenClient() {
                       <span className="text-white/85">{selectedCounter?.desk}</span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-white/55">Option</span>
+                      <span className="text-white/55">Queue Mode</span>
                       <StatusBadge
                         variant={
-                          isPriority
+                          !isLiveApi && isPriority
                             ? "priority"
-                            : appointmentPreference === "appointment"
+                            : !isLiveApi && appointmentPreference === "appointment"
                               ? "appointment"
                               : "walk-in"
                         }
                       />
                     </div>
-                    {appointmentPreference === "appointment" && preferredSlotTime && (
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-white/55">Preferred Slot</span>
-                        <span className="font-mono font-semibold text-indigo-200">
-                          {preferredSlotTime}
-                        </span>
-                      </div>
-                    )}
                   </div>
                 </SurfaceCard>
               </div>
@@ -985,13 +951,18 @@ export default function BookTokenClient() {
                       <span className="rounded-2xl border border-emerald-400/35 bg-emerald-500/15 px-5 py-2.5 font-mono text-3xl font-bold tracking-tight text-white">
                         #{confirmation.tokenNumber}
                       </span>
-                      <StatusBadge variant="serving" label={confirmation.bookingStatus} />
+                      <StatusBadge variant="waiting" label={confirmation.bookingStatus} />
                     </div>
                     <p className="text-sm text-white/75">
                       Issued for <strong className="text-white">{confirmation.fullName}</strong> (
                       {confirmation.mobileNumber}) · {confirmation.counterName} ({confirmation.desk}
                       )
                     </p>
+                    {confirmation.backendTokenId && (
+                      <p className="font-mono text-[11px] text-white/55">
+                        Token UUID: {confirmation.backendTokenId}
+                      </p>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -1012,10 +983,10 @@ export default function BookTokenClient() {
                     <div className="col-span-2 rounded-xl border border-white/10 bg-[#15151b] p-3.5 sm:col-span-1">
                       <div className="text-[11px] text-white/50">Est. Waiting Time</div>
                       <div className="mt-1 flex items-center gap-1.5 text-xl font-semibold text-emerald-300">
-                        <Clock size={16} />{" "}
+                        <Clock size={16} />
                         {confirmation.estimatedWaitMins !== null
                           ? `~${confirmation.estimatedWaitMins} min`
-                          : "—"}
+                          : "Calculating"}
                       </div>
                     </div>
                   </div>
@@ -1055,7 +1026,7 @@ export default function BookTokenClient() {
                     href={confirmation.trackingUrl}
                     className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-xs font-semibold text-[#050505] transition hover:bg-white/90"
                   >
-                    Open Live Token Tracker <ArrowRight size={14} />
+                    Track Token Now <ArrowRight size={14} />
                   </Link>
                   <Link
                     href="/queue"
@@ -1068,7 +1039,7 @@ export default function BookTokenClient() {
                     onClick={handleResetBooking}
                     className="text-xs font-medium text-white/60 hover:text-white"
                   >
-                    Book another appointment
+                    Book another token
                   </button>
                 </div>
               </SurfaceCard>

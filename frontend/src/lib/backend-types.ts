@@ -3,6 +3,17 @@ import type { QueueToken, ServiceCategory, ServiceCounter, TokenStatus } from "@
 export type BackendTokenStatus = "WAITING" | "CALLED" | "COMPLETED" | "SKIPPED";
 export type BackendStaffRole = "ADMIN" | "STAFF";
 
+export interface BackendStaffProfileDto {
+  id: string;
+  clerkUserId: string;
+  name: string;
+  email: string;
+  role: BackendStaffRole;
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface BackendServiceDto {
   id: string;
   name: string;
@@ -27,6 +38,9 @@ export interface BackendCounterDto {
   assignedStaff?: {
     id: string;
     name: string;
+    email: string;
+    role: string;
+    isActive: boolean;
   } | null;
 }
 
@@ -84,15 +98,6 @@ export interface BackendCounterQueueDto {
   waitingTokens: BackendQueueItemDto[];
 }
 
-export interface BackendStaffProfileDto {
-  id: string;
-  clerkUserId: string;
-  name: string;
-  email: string;
-  role: BackendStaffRole;
-  isActive: boolean;
-}
-
 export interface BackendDashboardOverviewDto {
   dateRange: {
     from: string;
@@ -108,7 +113,7 @@ export interface BackendDashboardOverviewDto {
   activeStaff: number;
 }
 
-export interface BackendDashboardCounterDto {
+export interface BackendDashboardCounterSnapshotDto {
   counterId: string;
   counterName: string;
   counterNumber: number;
@@ -128,15 +133,19 @@ export interface BackendDashboardCounterDto {
   averageServiceMinutes: number;
 }
 
-export interface BackendDashboardCountersResponseDto {
+export type BackendDashboardCounterDto = BackendDashboardCounterSnapshotDto;
+
+export interface BackendDashboardCountersDto {
   dateRange: {
     from: string;
     to: string;
   };
-  counters: BackendDashboardCounterDto[];
+  counters: BackendDashboardCounterSnapshotDto[];
 }
 
-export interface BackendRecentTokenDto {
+export type BackendDashboardCountersResponseDto = BackendDashboardCountersDto;
+
+export interface BackendRecentTokenItemDto {
   id: string;
   displayToken: string;
   customerName: string;
@@ -146,8 +155,10 @@ export interface BackendRecentTokenDto {
   createdAt: string;
 }
 
-export interface BackendRecentTokensResponseDto {
-  items: BackendRecentTokenDto[];
+export type BackendRecentTokenDto = BackendRecentTokenItemDto;
+
+export interface BackendDashboardRecentTokensDto {
+  items: BackendRecentTokenItemDto[];
   pagination: {
     page: number;
     limit: number;
@@ -155,6 +166,8 @@ export interface BackendRecentTokensResponseDto {
     totalPages: number;
   };
 }
+
+export type BackendRecentTokensResponseDto = BackendDashboardRecentTokensDto;
 
 export interface BackendTokenHistoryEventDto {
   id: string;

@@ -12,8 +12,7 @@ import {
   Tv,
 } from "lucide-react";
 import WorkspaceShell, { type WorkspaceNavItem } from "./WorkspaceShell";
-import { ORGANIZATION_INFO } from "@/lib/queue-mock";
-import { DEFAULT_STAFF_PROFILE, type StaffProfileInfo } from "@/lib/staff-queue-service";
+import { getInitials, type StaffProfileInfo } from "@/lib/staff-queue-service";
 
 export type StaffSection = "overview" | "tokens" | "counters";
 
@@ -24,16 +23,22 @@ export default function StaffShell({
   onSelectSection,
   waitingCount,
   activeCountersCount,
-  staffProfile = DEFAULT_STAFF_PROFILE,
+  staffProfile,
+  fallbackUserName,
   children,
 }: {
   activeSection: StaffSection;
   onSelectSection: (section: StaffSection) => void;
   waitingCount: number;
   activeCountersCount: number;
-  staffProfile?: StaffProfileInfo;
+  staffProfile: StaffProfileInfo | null;
+  fallbackUserName?: string | null;
   children: ReactNode;
 }) {
+  const displayName = staffProfile?.name ?? fallbackUserName ?? "Staff Member";
+  const displayRole = staffProfile?.role ?? "Queue Staff";
+  const initials = staffProfile?.initials ?? getInitials(displayName);
+
   const navItems: WorkspaceNavItem[] = [
     {
       key: "overview",
@@ -71,10 +76,12 @@ export default function StaffShell({
       sidebarHeader={
         <div className="rounded-2xl border border-white/10 bg-[#0e0e12] p-3.5">
           <div className="text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
-            Active Organization
+            Staff Account
           </div>
-          <div className="mt-1 text-sm font-semibold text-white">{ORGANIZATION_INFO.name}</div>
-          <div className="mt-0.5 text-xs text-white/55">{ORGANIZATION_INFO.branch}</div>
+          <div className="mt-1 truncate text-sm font-semibold text-white">{displayName}</div>
+          <div className="mt-0.5 text-xs text-white/55">
+            {staffProfile ? `Role: ${staffProfile.role}` : "Checking backend staff role..."}
+          </div>
         </div>
       }
       sidebarFooter={
@@ -118,11 +125,13 @@ export default function StaffShell({
               aria-hidden="true"
               className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-indigo-500/25 text-[10px] font-bold text-indigo-200"
             >
-              {staffProfile.initials}
+              {initials}
             </span>
             <div className="leading-tight">
-              <div className="text-xs font-semibold text-white">{staffProfile.name}</div>
-              <div className="text-[10px] text-white/50">{staffProfile.role}</div>
+              <div className="max-w-[140px] truncate text-xs font-semibold text-white">
+                {displayName}
+              </div>
+              <div className="text-[10px] text-white/50">{displayRole}</div>
             </div>
           </div>
 
@@ -155,11 +164,11 @@ export default function StaffShell({
               aria-hidden="true"
               className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-indigo-500/25 text-xs font-bold text-indigo-200"
             >
-              {staffProfile.initials}
+              {initials}
             </span>
-            <div>
-              <div className="text-xs font-semibold text-white">{staffProfile.name}</div>
-              <div className="text-[11px] text-white/55">{staffProfile.role}</div>
+            <div className="min-w-0">
+              <div className="truncate text-xs font-semibold text-white">{displayName}</div>
+              <div className="text-[11px] text-white/55">{displayRole}</div>
             </div>
           </div>
           <div className="grid grid-cols-2 gap-2">
@@ -173,7 +182,7 @@ export default function StaffShell({
               <SignOutButton redirectUrl="/">
                 <button
                   type="button"
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-xs font-medium text-white/85"
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-xs font-medium text-white/85"
                 >
                   <LogOut size={13} /> Sign out
                 </button>

@@ -42,22 +42,33 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
-function getDefaultErrorMessage(status: number): string {
+function getFriendlyHttpMessage(status: number, serverMessage?: string): string {
   switch (status) {
-    case 401:
-      return "Authentication required. Please sign in to continue.";
-    case 403:
-      return "You do not have permission to perform this action.";
-    case 404:
-      return "Requested resource was not found.";
+    case 400:
     case 422:
-      return "Submitted data could not be processed. Please review your inputs.";
+      return serverMessage || "Invalid request parameters. Please review your input.";
+    case 401:
+      return "Your session is missing or expired. Please sign in again.";
+    case 403:
+      return (
+        serverMessage ||
+        "You are signed in, but do not have permission to perform this action."
+      );
+    case 404:
+      return serverMessage || "The requested resource could not be found.";
+    case 409:
+      return (
+        serverMessage ||
+        "This action conflicts with the current token or counter state. Refresh and try again."
+      );
     case 429:
-      return "Too many requests. Please wait a moment and try again.";
+      return "Too many requests right now. Please wait a moment and try again.";
+    case 500:
+    case 502:
+    case 503:
+      return serverMessage || "The QueueFlow service is temporarily unavailable. Please try again.";
     default:
-      return status >= 500
-        ? "QueueFlow server encountered an unexpected error. Please try again."
-        : "Request failed on QueueFlow server.";
+      return serverMessage || "An unexpected error occurred while contacting QueueFlow.";
   }
 }
 
@@ -121,14 +132,16 @@ async function request<T>(
 
   if (!response.ok) {
     const errBody = (parsed ?? {}) as ApiErrorPayload;
-    const message =
-      errBody.message ||
-      errBody.error?.message ||
-      getDefaultErrorMessage(response.status);
-    const code = errBody.code ?? errBody.error?.code;
-    const details = errBody.details ?? errBody.error?.details;
+    const rawMessage = errBody.error?.message ?? errBody.message;
+    const code = errBody.error?.code ?? errBody.code;
+    const details = errBody.error?.details ?? errBody.details;
 
-    throw new ApiError(message, response.status, code, details);
+    throw new ApiError(
+      getFriendlyHttpMessage(response.status, rawMessage),
+      response.status,
+      code,
+      details
+    );
   }
 
   if (parsed && typeof parsed === "object" && "data" in parsed) {

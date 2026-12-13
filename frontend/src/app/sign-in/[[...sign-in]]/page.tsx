@@ -23,11 +23,11 @@ export default function SignInPage() {
 
   return (
     <AuthShell
-      title="Welcome back"
-      subtitle="Sign in to your QueueFlow account"
-      switchText="New here?"
+      title="Staff & Admin Sign In"
+      subtitle="Sign in to manage service counters, appointments, and live queues"
+      switchText="New organization?"
       switchHref="/sign-up"
-      switchLabel="Create an account"
+      switchLabel="Register organization"
     >
       {publishableKey ? (
         <Suspense fallback={<SignInFallback />}>
