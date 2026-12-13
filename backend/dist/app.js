@@ -13,10 +13,12 @@ const notFound_js_1 = require("./middleware/notFound.js");
 const errorHandler_js_1 = require("./middleware/errorHandler.js");
 const AppError_js_1 = require("./utils/AppError.js");
 const app = (0, express_1.default)();
+app.set("trust proxy", 1);
 app.use((0, helmet_1.default)());
 app.use((0, cors_1.default)({
     origin: (origin, callback) => {
-        if (!origin || env_js_1.allowedOrigins.includes(origin)) {
+        const normalizedOrigin = origin?.trim().replace(/\/+$/, "");
+        if (!normalizedOrigin || (normalizedOrigin !== "*" && env_js_1.allowedOrigins.includes(normalizedOrigin))) {
             callback(null, true);
             return;
         }

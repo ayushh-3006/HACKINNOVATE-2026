@@ -48,6 +48,12 @@ interface FieldErrors {
 
 const INDIAN_PHONE_REGEX = /^(?:\+91|91|0)?[6-9]\d{9}$/;
 
+function maskPhoneNumber(phone: string): string {
+  const trimmed = phone.trim();
+  if (trimmed.length <= 4) return "••••";
+  return `${"•".repeat(Math.max(4, trimmed.length - 4))}${trimmed.slice(-4)}`;
+}
+
 const STEP_LABELS: { step: BookingStep; title: string }[] = [
   { step: 1, title: "Select Service" },
   { step: 2, title: "Select Counter" },
@@ -1091,8 +1097,8 @@ export default function BookTokenClient() {
                     <p className="text-sm text-white/75">
                       {confirmation.organizationName ? `${confirmation.organizationName} · ` : ""}
                       Issued for <strong className="text-white">{confirmation.fullName}</strong> (
-                      {confirmation.mobileNumber}) · {confirmation.counterName} ({confirmation.desk}
-                      )
+                      {maskPhoneNumber(confirmation.mobileNumber)}) · {confirmation.counterName} (
+                      {confirmation.desk})
                     </p>
                     {confirmation.backendTokenId && (
                       <p className="font-mono text-[11px] text-white/55">
