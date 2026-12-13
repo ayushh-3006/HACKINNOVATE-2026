@@ -43,8 +43,11 @@ import {
   useLiveQueueSnapshot,
 } from "@/lib/live-queue-service";
 import { findTokenById, normalizeTokenId, type TokenStatus } from "@/lib/queue-mock";
+import { isValidClerkPublishableKey } from "@/lib/clerk-config";
 
-const HAS_CLERK_KEY = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
+const HAS_CLERK_KEY = isValidClerkPublishableKey(
+  process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+);
 const LIVE_POLL_INTERVAL_MS = 7000;
 const INDIAN_PHONE_REGEX = /^(?:\+91|91|0)?[6-9]\d{9}$/;
 
