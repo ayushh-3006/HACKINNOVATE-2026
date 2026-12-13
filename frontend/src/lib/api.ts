@@ -1,9 +1,132 @@
 export class ApiError extends Error {
   status: number;
+  code?: string;
+  details?: unknown;
 
-  constructor(message: string, status = 500) {
+  constructor(message: string, status = 500, code?: string, details?: unknown) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.code = code;
+    this.details = details;
   }
 }
+
+export interface ApiSuccessResponse<T> {
+  success: true;
+  data: T;
+  message?: string;
+}
+
+interface ApiErrorPayload {
+  success?: false;
+  message?: string;
+  code?: string;
+  details?: unknown;
+}
+
+export const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL?.trim().replace(/\/$/, "") ?? "";
+
+export const IS_BACKEND_CONFIGURED = Boolean(API_BASE_URL);
+
+export interface RequestOptions {
+  token?: string | null;
+  headers?: Record<string, string>;
+  cache?: RequestCache;
+  signal?: AbortSignal;
+}
+
+async function request<T>(
+  method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
+  path: string,
+  body?: unknown,
+  options?: RequestOptions
+): Promise<T> {
+  if (!API_BASE_URL) {
+    throw new ApiError(
+      "Backend API URL (NEXT_PUBLIC_API_URL) is not configured.",
+      503,
+      "API_NOT_CONFIGURED"
+    );
+  }
+
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    ...options?.headers,
+  };
+
+  if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+  }
+
+  if (options?.token) {
+    headers["Authorization"] = `Bearer ${options.token}`;
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      credentials: "include",
+      cache: options?.cache ?? "no-store",
+      signal: options?.signal,
+    });
+  } catch {
+    throw new ApiError(
+      "Unable to reach the QueueFlow server. Please check your connection and try again.",
+      503,
+      "NETWORK_ERROR"
+    );
+  }
+
+  let parsed: unknown = null;
+  const contentType = response.headers.get("content-type") ?? "";
+  if (contentType.includes("application/json")) {
+    try {
+      parsed = await response.json();
+    } catch {
+      parsed = null;
+    }
+  }
+
+  if (!response.ok) {
+    const errBody = (parsed ?? {}) as ApiErrorPayload;
+    const defaultMessage =
+      response.status === 401
+        ? "Authentication required. Please sign in to perform this action."
+        : response.status === 403
+          ? "You do not have permission to perform this action."
+          : response.status === 404
+            ? "Requested resource was not found."
+            : "Request failed on QueueFlow server.";
+
+    throw new ApiError(
+      errBody.message || defaultMessage,
+      response.status,
+      errBody.code,
+      errBody.details
+    );
+  }
+
+  if (
+    parsed &&
+    typeof parsed === "object" &&
+    "data" in parsed
+  ) {
+    return (parsed as ApiSuccessResponse<T>).data;
+  }
+
+  return parsed as T;
+}
+
+export const apiClient = {
+  get: <T>(path: string, options?: RequestOptions) =>
+    request<T>("GET", path, undefined, options),
+  post: <T>(path: string, body?: unknown, options?: RequestOptions) =>
+    request<T>("POST", path, body, options),
+  patch: <T>(path: string, body?: unknown, options?: RequestOptions) =>
+    request<T>("PATCH", path, body, options),
+};
