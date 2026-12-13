@@ -25,6 +25,7 @@ import {
 export type QueueDataSource = "simulated" | "api";
 
 export interface LiveQueueSnapshot {
+  organizationId: string | null;
   counters: ServiceCounter[];
   tokens: QueueToken[];
   history: ServiceHistoryItem[];
@@ -121,18 +122,20 @@ const initialDerived = recomputeQueueDerivedState(INITIAL_COUNTERS, INITIAL_TOKE
 
 let state: LiveQueueSnapshot = IS_BACKEND_CONFIGURED
   ? {
+      organizationId: null,
       counters: [],
       tokens: [],
       history: [],
       queueDate: null,
       dataSource: "api",
       simulationActive: false,
-      isLoading: true,
+      isLoading: false,
       isRefreshing: false,
       error: null,
-      lastUpdatedLabel: "Connecting...",
+      lastUpdatedLabel: "Select an organization",
     }
   : {
+      organizationId: null,
       counters: initialDerived.counters,
       tokens: initialDerived.tokens,
       history: INITIAL_SERVICE_HISTORY,
@@ -145,7 +148,8 @@ let state: LiveQueueSnapshot = IS_BACKEND_CONFIGURED
       lastUpdatedLabel: "Just now",
     };
 
-let hasLoadedOnce = !IS_BACKEND_CONFIGURED;
+let activeOrganizationId: string | null = null;
+let loadedOrganizationId: string | null = null;
 let hydratedFromStorage = false;
 let subscriberCount = 0;
 let pollTimer: number | null = null;
@@ -212,38 +216,84 @@ function formatNowLabel(): string {
 }
 
 /**
- * Fetches live counters & queues from GET /api/counters + GET /api/queue/:counterId.
- * Deduplicates concurrent polls, avoids full-screen loading flicker after initial load,
- * and never silently falls back to mock data when API calls fail.
+ * Sets the selected tenant organization for live public queue polling.
+ */
+export function setLiveQueueOrganizationScope(organizationId: string | null): void {
+  if (!IS_BACKEND_CONFIGURED) return;
+  if (activeOrganizationId === organizationId) return;
+
+  activeOrganizationId = organizationId;
+  loadedOrganizationId = null;
+
+  if (activeAbortController) {
+    activeAbortController.abort();
+    activeAbortController = null;
+  }
+  inFlightFetch = null;
+
+  setState((prev) => ({
+    ...prev,
+    organizationId,
+    counters: [],
+    tokens: [],
+    queueDate: null,
+    isLoading: Boolean(organizationId),
+    isRefreshing: false,
+    error: null,
+    lastUpdatedLabel: organizationId ? "Syncing..." : "No organization selected",
+  }));
+
+  if (organizationId && subscriberCount > 0) {
+    void fetchLiveFromServer();
+  }
+}
+
+/**
+ * Fetches live counters & queues strictly scoped to activeOrganizationId.
  */
 async function fetchLiveFromServer(): Promise<void> {
   if (!IS_BACKEND_CONFIGURED) return;
+  const targetOrgId = activeOrganizationId;
+  if (!targetOrgId) {
+    setState((prev) => ({
+      ...prev,
+      isLoading: false,
+      isRefreshing: false,
+      counters: [],
+      tokens: [],
+    }));
+    return;
+  }
   if (inFlightFetch) return inFlightFetch;
 
   const controller = new AbortController();
   activeAbortController = controller;
+  const isInitialForOrg = loadedOrganizationId !== targetOrgId;
 
   const run = (async () => {
     setState((prev) => ({
       ...prev,
-      isLoading: !hasLoadedOnce,
-      isRefreshing: hasLoadedOnce,
+      isLoading: isInitialForOrg,
+      isRefreshing: !isInitialForOrg,
       error: null,
     }));
 
     try {
-      const rawCounters = await apiClient.get<BackendCounterDto[]>("/api/counters", {
-        signal: controller.signal,
-      });
+      const orgQuery = `?organizationId=${encodeURIComponent(targetOrgId)}`;
+      const rawCounters = await apiClient.get<BackendCounterDto[]>(
+        `/api/counters${orgQuery}`,
+        { signal: controller.signal }
+      );
       const queueResults = await Promise.all(
         rawCounters.map((c) =>
-          apiClient.get<BackendCounterQueueDto>(`/api/queue/${encodeURIComponent(c.id)}`, {
-            signal: controller.signal,
-          })
+          apiClient.get<BackendCounterQueueDto>(
+            `/api/queue/${encodeURIComponent(c.id)}${orgQuery}`,
+            { signal: controller.signal }
+          )
         )
       );
 
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || activeOrganizationId !== targetOrgId) return;
 
       const counters: ServiceCounter[] = [];
       const tokens: QueueToken[] = [];
@@ -316,9 +366,10 @@ async function fetchLiveFromServer(): Promise<void> {
         });
       });
 
-      hasLoadedOnce = true;
+      loadedOrganizationId = targetOrgId;
       setState((prev) => ({
         ...prev,
+        organizationId: targetOrgId,
         counters,
         tokens,
         queueDate,
@@ -332,7 +383,7 @@ async function fetchLiveFromServer(): Promise<void> {
       if (err instanceof DOMException && err.name === "AbortError") {
         return;
       }
-      hasLoadedOnce = true;
+      loadedOrganizationId = targetOrgId;
       setState((prev) => ({
         ...prev,
         isLoading: false,
@@ -356,20 +407,27 @@ async function fetchLiveFromServer(): Promise<void> {
 
 async function resolveTokenUuid(
   rawInput: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  organizationId?: string | null
 ): Promise<string> {
   const cleaned = decodeURIComponent(rawInput).trim().replace(/^#/, "");
   if (UUID_REGEX.test(cleaned)) {
     return cleaned;
   }
 
-  // If user searched by displayToken (e.g. C1-001), look through active counter queues
   const normalizedDisplay = cleaned.toUpperCase();
-  const counters = await apiClient.get<BackendCounterDto[]>("/api/counters", { signal });
+  const orgQuery = organizationId
+    ? `?organizationId=${encodeURIComponent(organizationId)}`
+    : "";
+  const counters = await apiClient.get<BackendCounterDto[]>(`/api/counters${orgQuery}`, {
+    signal,
+  });
   const queues = await Promise.all(
     counters.map((c) =>
       apiClient
-        .get<BackendCounterQueueDto>(`/api/queue/${encodeURIComponent(c.id)}`, { signal })
+        .get<BackendCounterQueueDto>(`/api/queue/${encodeURIComponent(c.id)}${orgQuery}`, {
+          signal,
+        })
         .catch(() => null)
     )
   );
@@ -394,27 +452,30 @@ async function resolveTokenUuid(
   );
 }
 
-/**
- * Fetches live token status, queue position, and estimated wait from GET /api/tokens/:id
- * (public) and optional chronological TokenEvent history from GET /api/tokens/:id/history
- * when an authenticated staff token is provided.
- */
 export async function fetchTrackedTokenDetails(
   rawTokenId: string,
   authToken?: string | null,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  organizationId?: string | null
 ): Promise<TrackedTokenDetailsResult> {
-  const uuid = await resolveTokenUuid(rawTokenId, signal);
+  const uuid = await resolveTokenUuid(rawTokenId, signal, organizationId);
+  const orgQuery = organizationId
+    ? `?organizationId=${encodeURIComponent(organizationId)}`
+    : "";
 
   const token = await apiClient.get<BackendTokenDto>(
-    `/api/tokens/${encodeURIComponent(uuid)}`,
+    `/api/tokens/${encodeURIComponent(uuid)}${orgQuery}`,
     { signal }
   );
 
+  const queueOrgQuery = token.organizationId
+    ? `?organizationId=${encodeURIComponent(token.organizationId)}`
+    : "";
   const counterQueue = await apiClient
-    .get<BackendCounterQueueDto>(`/api/queue/${encodeURIComponent(token.counter.id)}`, {
-      signal,
-    })
+    .get<BackendCounterQueueDto>(
+      `/api/queue/${encodeURIComponent(token.counter.id)}${queueOrgQuery}`,
+      { signal }
+    )
     .catch(() => null);
 
   let history: BackendTokenHistoryEventDto[] = [];
@@ -585,6 +646,7 @@ function handleVisibilityChange() {
   if (
     IS_BACKEND_CONFIGURED &&
     subscriberCount > 0 &&
+    activeOrganizationId &&
     typeof document !== "undefined" &&
     document.visibilityState === "visible"
   ) {
@@ -601,9 +663,14 @@ function ensurePollingStarted() {
       document.addEventListener("visibilitychange", handleVisibilityChange);
       visibilityListenerAttached = true;
     }
-    void fetchLiveFromServer();
+    if (activeOrganizationId) {
+      void fetchLiveFromServer();
+    }
     pollTimer = window.setInterval(() => {
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+      if (
+        !activeOrganizationId ||
+        (typeof document !== "undefined" && document.visibilityState === "hidden")
+      ) {
         return;
       }
       void fetchLiveFromServer();

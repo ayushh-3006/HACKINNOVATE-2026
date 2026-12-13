@@ -18,13 +18,18 @@ import {
   updateCounterStatusSchema,
 } from "../validators/counter.validator.js";
 import { counterIdQueueParamSchema } from "../validators/queue.validator.js";
+import { organizationFilterQuerySchema } from "../validators/service.validator.js";
 
 const counterRouter = Router();
 
-counterRouter.get("/", listCountersController);
+counterRouter.get(
+  "/",
+  validateRequest({ query: organizationFilterQuerySchema }),
+  listCountersController
+);
 counterRouter.get(
   "/:id",
-  validateRequest({ params: counterIdParamSchema }),
+  validateRequest({ params: counterIdParamSchema, query: organizationFilterQuerySchema }),
   getCounterByIdController
 );
 

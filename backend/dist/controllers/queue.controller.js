@@ -51,7 +51,8 @@ async function callNextTokenController(req, res, next) {
 }
 async function getCounterQueueController(req, res, next) {
     try {
-        const queue = await queueService.getCounterQueue(req.params.counterId);
+        const filter = res.locals.validatedQuery ?? undefined;
+        const queue = await queueService.getCounterQueue(req.params.counterId, { filter });
         res.status(200).json({ success: true, data: queue });
     }
     catch (err) {

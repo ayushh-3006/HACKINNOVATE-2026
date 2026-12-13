@@ -2,8 +2,18 @@ import type { Prisma } from "@prisma/client";
 import { getPrismaClient } from "../config/database.js";
 import { AppError } from "../utils/AppError.js";
 import type { CreateCounterInput, UpdateCounterInput } from "../validators/counter.validator.js";
+import type { OrganizationFilterQuery } from "../validators/service.validator.js";
+import { resolveActiveOrganization } from "./organization.service.js";
 
 const PUBLIC_COUNTER_INCLUDE = {
+  organization: {
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      businessType: true,
+    },
+  },
   service: {
     select: {
       id: true,
@@ -21,6 +31,14 @@ const PUBLIC_COUNTER_INCLUDE = {
 } as const;
 
 const ADMIN_COUNTER_INCLUDE = {
+  organization: {
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      businessType: true,
+    },
+  },
   service: {
     select: {
       id: true,
@@ -42,10 +60,17 @@ const ADMIN_COUNTER_INCLUDE = {
 
 type DbClient = Prisma.TransactionClient | ReturnType<typeof getPrismaClient>;
 
-async function assertActiveService(db: DbClient, serviceId: string) {
+async function assertActiveService(db: DbClient, serviceId: string, organizationId: string) {
   const service = await db.service.findUnique({ where: { id: serviceId } });
   if (!service) {
     throw new AppError("Service not found", 404, "SERVICE_NOT_FOUND");
+  }
+  if (service.organizationId !== organizationId) {
+    throw new AppError(
+      "Access denied for this organization resource",
+      403,
+      "ORGANIZATION_ACCESS_DENIED"
+    );
   }
   if (!service.isActive) {
     throw new AppError(
@@ -57,10 +82,17 @@ async function assertActiveService(db: DbClient, serviceId: string) {
   return service;
 }
 
-async function assertActiveStaff(db: DbClient, staffId: string) {
+async function assertActiveStaff(db: DbClient, staffId: string, organizationId: string) {
   const staff = await db.staff.findUnique({ where: { id: staffId } });
   if (!staff) {
     throw new AppError("Staff member not found", 404, "STAFF_NOT_FOUND");
+  }
+  if (staff.organizationId !== organizationId) {
+    throw new AppError(
+      "Access denied for this organization resource",
+      403,
+      "ORGANIZATION_ACCESS_DENIED"
+    );
   }
   if (!staff.isActive) {
     throw new AppError("Cannot assign an inactive staff member", 400, "STAFF_INACTIVE");
@@ -68,34 +100,55 @@ async function assertActiveStaff(db: DbClient, staffId: string) {
   return staff;
 }
 
-async function assertUniqueCounterNumber(db: DbClient, counterNumber: number, excludeId?: string) {
+async function assertUniqueCounterNumber(
+  db: DbClient,
+  organizationId: string,
+  counterNumber: number,
+  excludeId?: string
+) {
   const existing = await db.counter.findUnique({
-    where: { counterNumber },
+    where: {
+      organizationId_counterNumber: {
+        organizationId,
+        counterNumber,
+      },
+    },
     select: { id: true },
   });
 
   if (existing && existing.id !== excludeId) {
     throw new AppError(
-      `Counter number ${counterNumber} already exists`,
+      `Counter number ${counterNumber} already exists in this organization`,
       409,
       "COUNTER_NUMBER_CONFLICT"
     );
   }
 }
 
-export async function listActiveCounters() {
+export async function listActiveCounters(filter?: OrganizationFilterQuery) {
   const prisma = getPrismaClient();
+  const org = filter ? await resolveActiveOrganization(filter) : null;
+
   return prisma.counter.findMany({
-    where: { isActive: true },
+    where: {
+      isActive: true,
+      ...(org ? { organizationId: org.id } : { organization: { isActive: true } }),
+    },
     include: PUBLIC_COUNTER_INCLUDE,
     orderBy: { counterNumber: "asc" },
   });
 }
 
-export async function getCounterById(id: string) {
+export async function getCounterById(id: string, filter?: OrganizationFilterQuery) {
   const prisma = getPrismaClient();
-  const counter = await prisma.counter.findUnique({
-    where: { id },
+  const org = filter ? await resolveActiveOrganization(filter) : null;
+
+  const counter = await prisma.counter.findFirst({
+    where: {
+      id,
+      ...(org ? { organizationId: org.id } : {}),
+      organization: { isActive: true },
+    },
     include: PUBLIC_COUNTER_INCLUDE,
   });
 
@@ -106,11 +159,20 @@ export async function getCounterById(id: string) {
   return counter;
 }
 
-export async function listCountersByService(serviceId: string) {
+export async function listCountersByService(
+  serviceId: string,
+  filter?: OrganizationFilterQuery
+) {
   const prisma = getPrismaClient();
-  const service = await prisma.service.findUnique({
-    where: { id: serviceId },
-    select: { id: true },
+  const org = filter ? await resolveActiveOrganization(filter) : null;
+
+  const service = await prisma.service.findFirst({
+    where: {
+      id: serviceId,
+      ...(org ? { organizationId: org.id } : {}),
+      organization: { isActive: true },
+    },
+    select: { id: true, organizationId: true },
   });
 
   if (!service) {
@@ -118,24 +180,29 @@ export async function listCountersByService(serviceId: string) {
   }
 
   return prisma.counter.findMany({
-    where: { serviceId, isActive: true },
+    where: {
+      serviceId,
+      organizationId: service.organizationId,
+      isActive: true,
+    },
     include: PUBLIC_COUNTER_INCLUDE,
     orderBy: { counterNumber: "asc" },
   });
 }
 
-export async function createCounter(input: CreateCounterInput) {
+export async function createCounter(organizationId: string, input: CreateCounterInput) {
   const prisma = getPrismaClient();
-  const service = await assertActiveService(prisma, input.serviceId);
+  const service = await assertActiveService(prisma, input.serviceId, organizationId);
 
   if (input.assignedStaffId) {
-    await assertActiveStaff(prisma, input.assignedStaffId);
+    await assertActiveStaff(prisma, input.assignedStaffId, organizationId);
   }
 
-  await assertUniqueCounterNumber(prisma, input.counterNumber);
+  await assertUniqueCounterNumber(prisma, organizationId, input.counterNumber);
 
   return prisma.counter.create({
     data: {
+      organizationId,
       name: input.name,
       counterNumber: input.counterNumber,
       serviceId: input.serviceId,
@@ -146,7 +213,11 @@ export async function createCounter(input: CreateCounterInput) {
   });
 }
 
-export async function updateCounter(id: string, input: UpdateCounterInput) {
+export async function updateCounter(
+  id: string,
+  organizationId: string,
+  input: UpdateCounterInput
+) {
   const prisma = getPrismaClient();
 
   return prisma.$transaction(async (tx) => {
@@ -155,9 +226,17 @@ export async function updateCounter(id: string, input: UpdateCounterInput) {
       throw new AppError("Counter not found", 404, "COUNTER_NOT_FOUND");
     }
 
+    if (existing.organizationId !== organizationId) {
+      throw new AppError(
+        "Access denied for this organization resource",
+        403,
+        "ORGANIZATION_ACCESS_DENIED"
+      );
+    }
+
     if (input.serviceId !== undefined && input.serviceId !== existing.serviceId) {
       const associatedTokens = await tx.token.count({
-        where: { counterId: id },
+        where: { counterId: id, organizationId },
       });
 
       if (associatedTokens > 0) {
@@ -168,15 +247,15 @@ export async function updateCounter(id: string, input: UpdateCounterInput) {
         );
       }
 
-      await assertActiveService(tx, input.serviceId);
+      await assertActiveService(tx, input.serviceId, organizationId);
     }
 
     if (input.assignedStaffId !== undefined && input.assignedStaffId !== null) {
-      await assertActiveStaff(tx, input.assignedStaffId);
+      await assertActiveStaff(tx, input.assignedStaffId, organizationId);
     }
 
     if (input.counterNumber !== undefined && input.counterNumber !== existing.counterNumber) {
-      await assertUniqueCounterNumber(tx, input.counterNumber, id);
+      await assertUniqueCounterNumber(tx, organizationId, input.counterNumber, id);
     }
 
     return tx.counter.update({
@@ -192,12 +271,31 @@ export async function updateCounter(id: string, input: UpdateCounterInput) {
       },
       include: ADMIN_COUNTER_INCLUDE,
     });
-  });
+  }, { maxWait: 10000, timeout: 15000 });
 }
 
-export async function updateCounterStatus(id: string, isActive: boolean) {
+export async function updateCounterStatus(
+  id: string,
+  organizationId: string,
+  isActive: boolean
+) {
   const prisma = getPrismaClient();
-  await getCounterById(id);
+  const existing = await prisma.counter.findUnique({
+    where: { id },
+    select: { id: true, organizationId: true },
+  });
+
+  if (!existing) {
+    throw new AppError("Counter not found", 404, "COUNTER_NOT_FOUND");
+  }
+
+  if (existing.organizationId !== organizationId) {
+    throw new AppError(
+      "Access denied for this organization resource",
+      403,
+      "ORGANIZATION_ACCESS_DENIED"
+    );
+  }
 
   return prisma.counter.update({
     where: { id },
@@ -206,12 +304,31 @@ export async function updateCounterStatus(id: string, isActive: boolean) {
   });
 }
 
-export async function assignCounterStaff(id: string, assignedStaffId: string | null) {
+export async function assignCounterStaff(
+  id: string,
+  organizationId: string,
+  assignedStaffId: string | null
+) {
   const prisma = getPrismaClient();
-  await getCounterById(id);
+  const existing = await prisma.counter.findUnique({
+    where: { id },
+    select: { id: true, organizationId: true },
+  });
+
+  if (!existing) {
+    throw new AppError("Counter not found", 404, "COUNTER_NOT_FOUND");
+  }
+
+  if (existing.organizationId !== organizationId) {
+    throw new AppError(
+      "Access denied for this organization resource",
+      403,
+      "ORGANIZATION_ACCESS_DENIED"
+    );
+  }
 
   if (assignedStaffId !== null) {
-    await assertActiveStaff(prisma, assignedStaffId);
+    await assertActiveStaff(prisma, assignedStaffId, organizationId);
   }
 
   return prisma.counter.update({

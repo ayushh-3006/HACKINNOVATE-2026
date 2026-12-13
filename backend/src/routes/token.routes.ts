@@ -8,6 +8,7 @@ import {
 } from "../controllers/token.controller.js";
 import { requireStaff } from "../middleware/auth.js";
 import { validateRequest } from "../middleware/validate.js";
+import { organizationFilterQuerySchema } from "../validators/service.validator.js";
 import { createTokenSchema, tokenIdParamSchema } from "../validators/token.validator.js";
 
 const tokenRouter = Router();
@@ -27,7 +28,7 @@ tokenRouter.get(
 
 tokenRouter.get(
   "/:id",
-  validateRequest({ params: tokenIdParamSchema }),
+  validateRequest({ params: tokenIdParamSchema, query: organizationFilterQuerySchema }),
   getTokenByIdController
 );
 

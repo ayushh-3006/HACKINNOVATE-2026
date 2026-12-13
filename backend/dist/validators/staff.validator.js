@@ -9,8 +9,10 @@ exports.createStaffSchema = zod_1.z.object({
     clerkUserId: zod_1.z
         .string()
         .trim()
-        .min(1, "Clerk user ID is required")
-        .max(200, "Clerk user ID is too long"),
+        .min(1, "Clerk user ID cannot be empty")
+        .max(200, "Clerk user ID is too long")
+        .nullable()
+        .optional(),
     name: zod_1.z.string().trim().min(1, "Staff name is required").max(120, "Staff name is too long"),
     email: zod_1.z.string().trim().email("Valid email address is required").max(200),
     role: zod_1.z.enum(["ADMIN", "STAFF"]),

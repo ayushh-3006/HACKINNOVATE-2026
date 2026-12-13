@@ -1,6 +1,8 @@
 import { IS_BACKEND_CONFIGURED, apiClient } from "@/lib/api";
 import {
+  BUSINESS_TYPE_LABELS,
   mapBackendTokenStatus,
+  type BackendBusinessType,
   type BackendCounterDto,
   type BackendDashboardCounterSnapshotDto,
   type BackendDashboardCountersDto,
@@ -21,10 +23,19 @@ import {
 
 export interface StaffProfileInfo {
   id?: string;
+  organizationId?: string;
   name: string;
   email?: string;
   role: BackendStaffRole | string;
   initials: string;
+  organization?: {
+    id: string;
+    name: string;
+    slug: string;
+    businessType: BackendBusinessType;
+    businessTypeLabel: string;
+    isActive: boolean;
+  };
 }
 
 export interface StaffDashboardOverview {
@@ -166,10 +177,21 @@ export async function fetchStaffProfile(
 
   return {
     id: dto.id,
+    organizationId: dto.organizationId,
     name: dto.name,
     email: dto.email,
     role: dto.role,
     initials: getInitials(dto.name),
+    organization: dto.organization
+      ? {
+          id: dto.organization.id,
+          name: dto.organization.name,
+          slug: dto.organization.slug,
+          businessType: dto.organization.businessType,
+          businessTypeLabel: BUSINESS_TYPE_LABELS[dto.organization.businessType],
+          isActive: dto.organization.isActive,
+        }
+      : undefined,
   };
 }
 
@@ -259,7 +281,7 @@ export async function fetchStaffDashboardBundle(
     if (dateRange?.to) rangeParams.set("to", dateRange.to);
     const rangeSuffix = rangeParams.toString() ? `?${rangeParams.toString()}` : "";
 
-    const [staffProfile, overviewDto, countersDto, recentTokens, servicesDto] =
+    const [staffProfile, overviewDto, countersDto, recentTokens] =
       await Promise.all([
         fetchStaffProfile(authToken),
         apiClient.get<BackendDashboardOverviewDto>(
@@ -271,8 +293,15 @@ export async function fetchStaffDashboardBundle(
           { token: authToken }
         ),
         fetchRecentTokensPage(filters, authToken),
-        apiClient.get<BackendServiceDto[]>("/api/services").catch(() => []),
       ]);
+
+    const servicesDto = staffProfile?.organizationId
+      ? await apiClient
+          .get<BackendServiceDto[]>(
+            `/api/services?organizationId=${encodeURIComponent(staffProfile.organizationId)}`
+          )
+          .catch(() => [])
+      : [];
 
     return {
       staffProfile,
@@ -391,3 +420,89 @@ export async function requestUpdateCounterStatus(
 }
 
 export const requestToggleCounter = requestUpdateCounterStatus;
+
+export async function fetchOrgSetupResources(
+  organizationId: string,
+  authToken: string
+): Promise<{
+  services: BackendServiceDto[];
+  counters: BackendCounterDto[];
+  staff: BackendStaffProfileDto[];
+}> {
+  const orgQuery = `?organizationId=${encodeURIComponent(organizationId)}`;
+  const [services, counters, staff] = await Promise.all([
+    apiClient.get<BackendServiceDto[]>(`/api/services${orgQuery}`),
+    apiClient.get<BackendCounterDto[]>(`/api/counters${orgQuery}`),
+    apiClient.get<BackendStaffProfileDto[]>("/api/staff", { token: authToken }),
+  ]);
+
+  return { services, counters, staff };
+}
+
+export async function createOrgServiceRequest(
+  payload: { name: string; description?: string | null; estimatedServiceMinutes: number },
+  authToken: string
+): Promise<BackendServiceDto> {
+  return apiClient.post<BackendServiceDto>("/api/services", payload, { token: authToken });
+}
+
+export async function updateOrgServiceStatusRequest(
+  serviceId: string,
+  isActive: boolean,
+  authToken: string
+): Promise<BackendServiceDto> {
+  return apiClient.patch<BackendServiceDto>(
+    `/api/services/${encodeURIComponent(serviceId)}/status`,
+    { isActive },
+    { token: authToken }
+  );
+}
+
+export async function createOrgCounterRequest(
+  payload: {
+    name: string;
+    counterNumber: number;
+    serviceId: string;
+    assignedStaffId?: string | null;
+    averageServiceMinutes?: number;
+  },
+  authToken: string
+): Promise<BackendCounterDto> {
+  return apiClient.post<BackendCounterDto>("/api/counters", payload, { token: authToken });
+}
+
+export async function assignOrgCounterStaffRequest(
+  counterId: string,
+  assignedStaffId: string | null,
+  authToken: string
+): Promise<BackendCounterDto> {
+  return apiClient.patch<BackendCounterDto>(
+    `/api/counters/${encodeURIComponent(counterId)}/assign-staff`,
+    { assignedStaffId },
+    { token: authToken }
+  );
+}
+
+export async function createOrgStaffRequest(
+  payload: {
+    name: string;
+    email: string;
+    role: BackendStaffRole;
+    clerkUserId?: string | null;
+  },
+  authToken: string
+): Promise<BackendStaffProfileDto> {
+  return apiClient.post<BackendStaffProfileDto>("/api/staff", payload, { token: authToken });
+}
+
+export async function updateOrgStaffRequest(
+  staffId: string,
+  payload: { isActive?: boolean; role?: BackendStaffRole },
+  authToken: string
+): Promise<BackendStaffProfileDto> {
+  return apiClient.patch<BackendStaffProfileDto>(
+    `/api/staff/${encodeURIComponent(staffId)}`,
+    payload,
+    { token: authToken }
+  );
+}
