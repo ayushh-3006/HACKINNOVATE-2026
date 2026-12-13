@@ -4,6 +4,7 @@ import { SignIn } from "@clerk/nextjs";
 import { dark } from "@clerk/themes";
 import AuthShell, { clerkAppearance } from "@/components/auth/AuthShell";
 import UiAuthForm from "@/components/auth/UiAuthForm";
+import { isValidClerkPublishableKey } from "@/lib/clerk-config";
 
 export const metadata: Metadata = {
   title: "Staff & Admin Sign In — QueueFlow",
@@ -35,7 +36,7 @@ export default function LoginPage() {
       switchHref="/signup"
       switchLabel="Register organization"
     >
-      {publishableKey ? (
+      {isValidClerkPublishableKey(publishableKey) ? (
         <Suspense fallback={<SignInFallback />}>
           <SignIn
             routing="hash"

@@ -56,3 +56,6 @@ exports.allowedOrigins = parseCorsOrigins(exports.env.CORS_ORIGIN, exports.env.N
 if (exports.env.NODE_ENV === "production" && exports.allowedOrigins.length === 0) {
     console.warn("[CORS] Warning: CORS_ORIGIN resolved to no valid origins in production; browser requests will be rejected.");
 }
+if (!exports.env.CLERK_PUBLISHABLE_KEY && process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY) {
+    console.warn("[Auth] Warning: CLERK_PUBLISHABLE_KEY is missing in backend env while NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY is set. Backend expects CLERK_PUBLISHABLE_KEY.");
+}

@@ -99,6 +99,15 @@ describe("QueueFlow Milestone 8: Multi-Tenant Organizations & Tenant Isolation",
 
     // Authenticated invalid payload -> 400
     currentClerkUserId = `clerk_m8_owner_a_${suffix}`;
+    // Before registration, new Clerk user is blocked from staff-only APIs (403 STAFF_NOT_REGISTERED)
+    const preRegMe = await requestJson(baseUrl, "/api/staff/me");
+    assert.equal(preRegMe.status, 403);
+    assert.equal(preRegMe.body.error?.code, "STAFF_NOT_REGISTERED");
+
+    const preRegDash = await requestJson(baseUrl, "/api/dashboard/overview");
+    assert.equal(preRegDash.status, 403);
+    assert.equal(preRegDash.body.error?.code, "STAFF_NOT_REGISTERED");
+
     const invalid = await requestJson(baseUrl, "/api/organizations/register", {
       method: "POST",
       body: JSON.stringify({
@@ -171,6 +180,20 @@ describe("QueueFlow Milestone 8: Multi-Tenant Organizations & Tenant Isolation",
     assert.equal(adminA.organizationId, orgA.id);
     assert.equal(adminA.clerkUserId, currentClerkUserId);
     assert.equal(adminA.role, "ADMIN");
+
+    // Immediately after registration, owner accesses /api/staff/me and org dashboard as ADMIN
+    const [postRegMe, postRegDash] = await Promise.all([
+      requestJson<{ id: string; role: string; organizationId: string }>(
+        baseUrl,
+        "/api/staff/me"
+      ),
+      requestJson<{ organizationId: string }>(baseUrl, "/api/dashboard/overview"),
+    ]);
+    assert.equal(postRegMe.status, 200);
+    assert.equal(postRegMe.body.data?.role, "ADMIN");
+    assert.equal(postRegMe.body.data?.organizationId, orgA.id);
+    assert.equal(postRegDash.status, 200);
+    assert.equal(postRegDash.body.data?.organizationId, orgA.id);
 
     // Duplicate registration by same Clerk user -> 409
     const dupOwner = await requestJson(baseUrl, "/api/organizations/register", {

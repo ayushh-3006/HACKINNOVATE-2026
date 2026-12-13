@@ -4,6 +4,9 @@ exports.createTokenSchema = exports.cancelTokenBodySchema = exports.tokenIdParam
 exports.normalizeIndianPhoneDigits = normalizeIndianPhoneDigits;
 const zod_1 = require("zod");
 const phone_js_1 = require("../utils/phone.js");
+function normalizeIndianPhoneDigits(phone) {
+    return phone.trim().replace(/[\s-]/g, "").slice(-10);
+}
 exports.tokenIdParamSchema = zod_1.z.object({
     id: zod_1.z.string().trim().uuid("Invalid token ID"),
 });
@@ -11,10 +14,16 @@ exports.cancelTokenBodySchema = zod_1.z
     .object({
     customerPhone: zod_1.z
         .string()
-        .trim()
-        .transform((val) => val.replace(/[\s-]/g, ""))
-        .refine((val) => INDIAN_PHONE_REGEX.test(val), {
-        message: "Customer phone must be a valid Indian mobile number",
+        .transform((val, ctx) => {
+        const parsed = (0, phone_js_1.parseIndianMobile)(val);
+        if (!parsed) {
+            ctx.addIssue({
+                code: zod_1.z.ZodIssueCode.custom,
+                message: phone_js_1.INDIAN_MOBILE_ERROR,
+            });
+            return zod_1.z.NEVER;
+        }
+        return parsed;
     })
         .optional(),
 })

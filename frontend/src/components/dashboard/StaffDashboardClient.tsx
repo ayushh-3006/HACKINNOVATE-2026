@@ -23,6 +23,7 @@ import StaffShell, { type StaffSection } from "@/components/layout/StaffShell";
 import { StatTile, StateNotice, StatusBadge, SurfaceCard } from "@/components/ui/QueuePrimitives";
 import { ApiError } from "@/lib/api";
 import type { BackendTokenStatus } from "@/lib/backend-types";
+import { isValidClerkPublishableKey } from "@/lib/clerk-config";
 import {
   fetchStaffDashboardBundle,
   requestCallNextToken,
@@ -39,11 +40,23 @@ import {
   type StaffServiceOption,
 } from "@/lib/staff-queue-service";
 
-const HAS_CLERK_KEY = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
+const HAS_CLERK_KEY = isValidClerkPublishableKey(
+  process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+);
 const PAGE_LIMIT = 10;
 
-export default function StaffDashboardClient() {
-  if (!HAS_CLERK_KEY) {
+export default function StaffDashboardClient({
+  serverClerkConfigured = HAS_CLERK_KEY,
+  missingClerkKeys = [],
+}: {
+  serverClerkConfigured?: boolean;
+  missingClerkKeys?: string[];
+} = {}) {
+  if (!HAS_CLERK_KEY || !serverClerkConfigured) {
+    const missingDesc =
+      missingClerkKeys.length > 0
+        ? `Missing or placeholder Clerk environment variable(s): ${missingClerkKeys.join(", ")}.`
+        : "Clerk authentication keys are not configured for this environment.";
     return (
       <StaffShell
         activeSection="overview"
@@ -55,7 +68,7 @@ export default function StaffDashboardClient() {
         <StateNotice
           kind="error"
           title="Staff authentication is unavailable"
-          message="Clerk authentication keys are not configured for this environment. Protected staff routes remain locked."
+          message={`${missingDesc} Protected staff routes remain locked until configured.`}
           action={
             <div className="flex flex-wrap gap-2">
               <Link
@@ -399,6 +412,42 @@ function StaffDashboardView({
               title="Loading dashboard data"
               message="Fetching staff profile, queue overview, active counters, and recent tokens..."
             />
+          ) : loadError?.code === "STAFF_NOT_REGISTERED" ? (
+            <SurfaceCard>
+              <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-indigo-300">
+                    <ShieldAlert size={14} /> Complete Organization Onboarding
+                  </div>
+                  <h2 className="text-lg font-semibold text-white">
+                    Your account is not linked to an organization yet
+                  </h2>
+                  <p className="max-w-2xl text-xs leading-relaxed text-white/65 sm:text-sm">
+                    If you are a business owner, register your clinic, salon, bank, or service
+                    center to create your workspace and Admin dashboard. If you are a staff member,
+                    ask your organization Admin to add your email in Organization Setup.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Link
+                    href="/register-organization"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-white px-4 py-2.5 text-xs font-semibold text-[#050505] hover:bg-white/90"
+                  >
+                    Register Your Organization <ArrowRight size={13} />
+                  </Link>
+                  {HAS_CLERK_KEY && (
+                    <SignOutButton redirectUrl="/sign-in">
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/[0.06] px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-white/10"
+                      >
+                        <LogOut size={13} /> Switch Account
+                      </button>
+                    </SignOutButton>
+                  )}
+                </div>
+              </div>
+            </SurfaceCard>
           ) : loadError ? (
             <div className="space-y-4">
               <StateNotice
