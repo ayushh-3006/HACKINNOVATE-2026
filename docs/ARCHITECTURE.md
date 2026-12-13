@@ -12,7 +12,7 @@ QueueFlow is implemented as a cleanly separated two-tier system: a **Next.js App
   - Auth & onboarding routes: `/login`, `/signup`, `/sign-in/[[...sign-in]]`, `/sign-up/[[...sign-up]]`, `/register-organization`
   - Protected staff console: `/dashboard` (guarded by `frontend/src/proxy.ts`)
 - **API & Domain Services (`src/lib/`):**
-  - [api.ts](../frontend/src/lib/api.ts) unwraps `{ success: true, data }`, attaches `Authorization: Bearer <token>`, parses `ApiError`, and surfaces friendly messages for `400`, `401`, `403`, `404`, `409`, `422`, `429`, `500`, `502`, `503`.
+  - [api.ts](../frontend/src/lib/api.ts) routes cross-origin browser requests through [api/proxy/[...path]/route.ts](../frontend/src/app/api/proxy/[...path]/route.ts), unwraps `{ success: true, data }`, attaches `Authorization: Bearer <token>`, parses `ApiError`, and surfaces friendly messages for `400`, `401`, `403`, `404`, `409`, `422`, `429`, `500`, `502`, `503`.
   - [booking-service.ts](../frontend/src/lib/booking-service.ts), [live-queue-service.ts](../frontend/src/lib/live-queue-service.ts), [staff-queue-service.ts](../frontend/src/lib/staff-queue-service.ts), [organization-service.ts](../frontend/src/lib/organization-service.ts).
 - **Live Updates (Polling):**
   - `/track/[tokenId]` polls `GET /api/tokens/:id` + `GET /api/queue/:counterId` every `7000ms` while `status` is `WAITING` or `CALLED`, stopping automatically on `COMPLETED`, `SKIPPED`, `CANCELLED`, or component unmount (`AbortController`).

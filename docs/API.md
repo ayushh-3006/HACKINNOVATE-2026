@@ -166,7 +166,7 @@ Self-service organization onboarding. Atomically creates a new `Organization` an
     "address": "MG Road, Bengaluru"
   }
   ```
-- **Validation:** `name` (2–120), optional `slug` (2–80, `/^[a-z0-9]+(?:-[a-z0-9]+)*$/`; auto-slugified if omitted), `businessType` enum, `ownerName` (2–120), `businessEmail` (email, max 200), `contactPhone` (`/^\+?\d{7,15}$/` after stripping spaces/hyphens/parentheses), optional nullable `address` (max 300).
+- **Validation:** `name` (2–120), optional `slug` (2–80, `/^[a-z0-9]+(?:-[a-z0-9]+)*$/`; auto-slugified if omitted), `businessType` enum, `ownerName` (2–120), `businessEmail` (email, max 200), `contactPhone` (`parseIndianMobile`: 10-digit Indian mobile starting `6–9` with optional `+91`), optional nullable `address` (max 300).
 - **Success (`201`):** `{ "success": true, "data": { "organization": { ... }, "staff": { ... } } }`
 - **Errors:** `400 VALIDATION_ERROR | INVALID_SLUG`, `401 UNAUTHORIZED`, `409 USER_ALREADY_REGISTERED | ORG_SLUG_CONFLICT | ORG_EMAIL_CONFLICT | ORGANIZATION_CONFLICT`, `429 RATE_LIMIT_EXCEEDED`
 
@@ -280,7 +280,7 @@ Generates a sequential daily digital token for a customer and logs an initial `W
     "counterId": "uuid"
   }
   ```
-- **Validation:** `customerName` (1–120), `customerPhone` matching Indian mobile `/^(?:\+91|91|0)?[6-9]\d{9}$/`, `serviceId` & `counterId` (UUIDs). Rejects inactive organization/service/counter or cross-service/org mismatch (`400`).
+- **Validation:** `customerName` (1–120), `customerPhone` (`parseIndianMobile`: 10-digit Indian mobile `/^(?:\+91)?[6-9]\d{9}$/`), `serviceId` & `counterId` (UUIDs). Rejects inactive organization/service/counter or cross-service/org mismatch (`400`).
 - **Success (`201`):** Public Token DTO (`customerPhone` omitted).
 - **Errors:** `400 VALIDATION_ERROR | ORGANIZATION_INACTIVE | SERVICE_INACTIVE | COUNTER_INACTIVE | SERVICE_ORGANIZATION_MISMATCH | COUNTER_ORGANIZATION_MISMATCH | COUNTER_SERVICE_MISMATCH`, `404 SERVICE_NOT_FOUND | COUNTER_NOT_FOUND`, `429 RATE_LIMIT_EXCEEDED`
 
@@ -317,7 +317,7 @@ Fetches live public tracking data for a token UUID, including dynamic `queuePosi
 ### `POST /api/tokens/:id/cancel`
 Cancels an eligible token, logs a `CANCELLED` `TokenEvent`, and returns the updated token + recalculated `updatedQueue` snapshot. Rate-limited (`15` / `10 min` per IP).
 - **Auth / Role:**
-  - **Customer path:** Provide `{ "customerPhone": "9876543210" }` matching the booking phone (constant-time normalized 10-digit check). Allowed for `WAITING` tokens only (`CALLED` returns `409 TOKEN_ALREADY_CALLED`).
+  - **Customer path:** Provide `{ "customerPhone": "9876543210" }` (`parseIndianMobile`: `/^(?:\+91)?[6-9]\d{9}$/`) matching the booking phone (constant-time normalized 10-digit check). Allowed for `WAITING` tokens only (`CALLED` returns `409 TOKEN_ALREADY_CALLED`).
   - **Staff/Admin path:** Clerk Bearer token (`requireStaff`) + counter authorization (`ADMIN` or assigned `STAFF`, active counter). Allowed for `WAITING` or `CALLED` tokens.
 - **Path Params:** `id` (UUID)
 - **Request Body:** `{ "customerPhone": "..." }` (for customers) or `{}` (for authenticated staff).
