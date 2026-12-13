@@ -1,6 +1,9 @@
 import { clerkMiddleware } from "@clerk/nextjs/server";
 import { NextResponse, type NextRequest } from "next/server";
-import { getClerkServerConfigStatus } from "./lib/clerk-server";
+import {
+  getClerkServerConfigStatus,
+  resolveBackendStaffDestination,
+} from "./lib/clerk-server";
 
 function isProtectedStaffPath(pathname: string): boolean {
   return pathname === "/dashboard" || pathname.startsWith("/dashboard/");
@@ -14,6 +17,42 @@ function isProtectedOnboardingPath(pathname: string): boolean {
 
 function isProtectedAuthRoute(pathname: string): boolean {
   return isProtectedStaffPath(pathname) || isProtectedOnboardingPath(pathname);
+}
+
+function isLandingOrAuthEntryPath(pathname: string): boolean {
+  return (
+    pathname === "/" ||
+    pathname === "/login" ||
+    pathname.startsWith("/login/") ||
+    pathname === "/signup" ||
+    pathname.startsWith("/signup/") ||
+    pathname === "/sign-in" ||
+    pathname === "/sign-up"
+  );
+}
+
+function getSafeReturnUrl(req: NextRequest): string | null {
+  const raw = req.nextUrl.searchParams.get("redirect_url")?.trim();
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) {
+    return null;
+  }
+  try {
+    const parsed = new URL(raw, req.nextUrl.origin);
+    if (parsed.origin !== req.nextUrl.origin) {
+      return null;
+    }
+    const targetPath = parsed.pathname;
+    if (
+      isLandingOrAuthEntryPath(targetPath) ||
+      targetPath.startsWith("/sign-in/") ||
+      targetPath.startsWith("/sign-up/")
+    ) {
+      return null;
+    }
+    return `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return null;
+  }
 }
 
 function buildMissingConfigResponse(req: NextRequest, missingKeys: string[]): NextResponse {
@@ -72,8 +111,57 @@ function buildMissingConfigResponse(req: NextRequest, missingKeys: string[]): Ne
 }
 
 const clerkProxyHandler = clerkMiddleware(async (auth, req) => {
-  if (isProtectedAuthRoute(req.nextUrl.pathname)) {
+  const pathname = req.nextUrl.pathname;
+
+  if (isProtectedAuthRoute(pathname)) {
     await auth.protect();
+  }
+
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    return;
+  }
+
+  const isAuthOrLanding = isLandingOrAuthEntryPath(pathname);
+  const isDashboard = isProtectedStaffPath(pathname);
+  const isOnboarding = isProtectedOnboardingPath(pathname);
+
+  if (!isAuthOrLanding && !isDashboard && !isOnboarding) {
+    return;
+  }
+
+  const session = await auth();
+  if (!session.userId) {
+    return;
+  }
+
+  const token = await session.getToken().catch(() => null);
+  const dest = await resolveBackendStaffDestination(token);
+
+  if (isAuthOrLanding) {
+    if (dest.kind === "unregistered") {
+      return NextResponse.redirect(new URL("/register-organization", req.url));
+    }
+
+    if (dest.kind === "staff") {
+      const safeReturn = getSafeReturnUrl(req);
+      const target =
+        safeReturn && !isProtectedOnboardingPath(safeReturn.split("?")[0])
+          ? safeReturn
+          : "/dashboard";
+      return NextResponse.redirect(new URL(target, req.url));
+    }
+
+    // Inactive staff or temporary backend unavailability: route to /dashboard,
+    // which renders an explicit blocked/retry state without redirecting back to /.
+    return NextResponse.redirect(new URL("/dashboard", req.url));
+  }
+
+  if (isDashboard && dest.kind === "unregistered") {
+    return NextResponse.redirect(new URL("/register-organization", req.url));
+  }
+
+  if (isOnboarding && (dest.kind === "staff" || dest.kind === "inactive")) {
+    return NextResponse.redirect(new URL("/dashboard", req.url));
   }
 });
 

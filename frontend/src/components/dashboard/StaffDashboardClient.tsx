@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { SignOutButton, useAuth, useUser } from "@clerk/nextjs";
 import {
   ArrowLeft,
@@ -122,6 +123,7 @@ function StaffDashboardView({
   getToken: () => Promise<string | null>;
   fallbackUserName?: string | null;
 }) {
+  const router = useRouter();
   const [section, setSection] = useState<StaffSection>(initialSection);
   const [staffProfile, setStaffProfile] = useState<StaffProfileInfo | null>(null);
   const [overview, setOverview] = useState<StaffDashboardOverview | null>(null);
@@ -204,6 +206,12 @@ function StaffDashboardView({
       cancelled = true;
     };
   }, [isAuthLoaded, isSignedIn, getToken, filters, reloadTick]);
+
+  useEffect(() => {
+    if (loadError?.code === "STAFF_NOT_REGISTERED") {
+      router.replace("/register-organization");
+    }
+  }, [loadError?.code, router]);
 
   function triggerReload() {
     setIsLoading(true);
