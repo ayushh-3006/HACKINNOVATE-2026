@@ -23,11 +23,11 @@ export default function SignUpPage() {
 
   return (
     <AuthShell
-      title="Create your account"
-      subtitle="Sign up with Google or email to get started with QueueFlow"
-      switchText="Already have an account?"
+      title="Register your organization"
+      subtitle="Set up QueueFlow for your clinic, office, or service center"
+      switchText="Already registered?"
       switchHref="/sign-in"
-      switchLabel="Sign in"
+      switchLabel="Staff sign in"
     >
       {publishableKey ? (
         <>

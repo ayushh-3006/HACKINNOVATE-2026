@@ -1,6 +1,18 @@
 import type { QueueToken, ServiceCategory, ServiceCounter, TokenStatus } from "@/lib/queue-mock";
 
 export type BackendTokenStatus = "WAITING" | "CALLED" | "COMPLETED" | "SKIPPED";
+export type BackendStaffRole = "ADMIN" | "STAFF";
+
+export interface BackendStaffProfileDto {
+  id: string;
+  clerkUserId: string;
+  name: string;
+  email: string;
+  role: BackendStaffRole;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface BackendServiceDto {
   id: string;
@@ -86,6 +98,88 @@ export interface BackendCounterQueueDto {
   waitingTokens: BackendQueueItemDto[];
 }
 
+export interface BackendDashboardOverviewDto {
+  dateRange: {
+    from: string;
+    to: string;
+  };
+  totalTokens: number;
+  waitingTokens: number;
+  servingTokens: number;
+  completedTokens: number;
+  skippedTokens: number;
+  activeServices: number;
+  activeCounters: number;
+  activeStaff: number;
+}
+
+export interface BackendDashboardCounterSnapshotDto {
+  counterId: string;
+  counterName: string;
+  counterNumber: number;
+  serviceName: string;
+  assignedStaffName: string | null;
+  currentCalledToken: {
+    id: string;
+    tokenNumber: number;
+    displayToken: string;
+    customerName: string;
+    status: BackendTokenStatus;
+    calledAt: string | null;
+  } | null;
+  waitingTokens: number;
+  completedTokens: number;
+  skippedTokens: number;
+  averageServiceMinutes: number;
+}
+
+export interface BackendDashboardCountersDto {
+  dateRange: {
+    from: string;
+    to: string;
+  };
+  counters: BackendDashboardCounterSnapshotDto[];
+}
+
+export interface BackendRecentTokenItemDto {
+  id: string;
+  displayToken: string;
+  customerName: string;
+  status: BackendTokenStatus;
+  serviceName: string;
+  counterName: string;
+  createdAt: string;
+}
+
+export interface BackendDashboardRecentTokensDto {
+  items: BackendRecentTokenItemDto[];
+  pagination: {
+    page: number;
+    limit: number;
+    totalItems: number;
+    totalPages: number;
+  };
+}
+
+export interface BackendTokenHistoryEventDto {
+  id: string;
+  previousStatus: BackendTokenStatus | null;
+  newStatus: BackendTokenStatus;
+  createdAt: string;
+  staffName: string | null;
+}
+
+export interface BackendTokenHistoryResponseDto {
+  token: {
+    id: string;
+    displayToken: string;
+    customerName: string;
+    status: BackendTokenStatus;
+    queueDate: string;
+  };
+  history: BackendTokenHistoryEventDto[];
+}
+
 export function mapBackendTokenStatus(status: BackendTokenStatus): TokenStatus {
   switch (status) {
     case "CALLED":
@@ -125,7 +219,7 @@ export function mapBackendCounter(
     id: dto.id,
     name: dto.name,
     desk: `Counter #${dto.counterNumber} · ${dto.service?.name ?? "Service"}`,
-    staffName: dto.assignedStaff?.name ?? "Staff Assigned",
+    staffName: dto.assignedStaff?.name ?? "Unassigned",
     serviceId: dto.serviceId,
     serviceName: dto.service?.name ?? "Service",
     status: dto.isActive ? "active" : "paused",

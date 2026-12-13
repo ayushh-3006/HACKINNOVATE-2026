@@ -23,6 +23,11 @@ interface ApiErrorPayload {
   message?: string;
   code?: string;
   details?: unknown;
+  error?: {
+    code?: string;
+    message?: string;
+    details?: unknown;
+  };
 }
 
 export const API_BASE_URL =
@@ -35,6 +40,36 @@ export interface RequestOptions {
   headers?: Record<string, string>;
   cache?: RequestCache;
   signal?: AbortSignal;
+}
+
+function getFriendlyHttpMessage(status: number, serverMessage?: string): string {
+  switch (status) {
+    case 400:
+    case 422:
+      return serverMessage || "Invalid request parameters. Please check your input.";
+    case 401:
+      return "Your session is missing or expired. Please sign in again.";
+    case 403:
+      return (
+        serverMessage ||
+        "You are signed in, but do not have permission to perform this action."
+      );
+    case 404:
+      return serverMessage || "The requested resource could not be found.";
+    case 409:
+      return (
+        serverMessage ||
+        "This action conflicts with the current token or counter state. Refresh and try again."
+      );
+    case 429:
+      return "Too many requests right now. Please wait a moment and try again.";
+    case 500:
+    case 502:
+    case 503:
+      return serverMessage || "The QueueFlow service is temporarily unavailable. Please try again.";
+    default:
+      return serverMessage || "An unexpected error occurred while contacting QueueFlow.";
+  }
 }
 
 async function request<T>(
@@ -94,28 +129,19 @@ async function request<T>(
 
   if (!response.ok) {
     const errBody = (parsed ?? {}) as ApiErrorPayload;
-    const defaultMessage =
-      response.status === 401
-        ? "Authentication required. Please sign in to perform this action."
-        : response.status === 403
-          ? "You do not have permission to perform this action."
-          : response.status === 404
-            ? "Requested resource was not found."
-            : "Request failed on QueueFlow server.";
+    const rawMessage = errBody.error?.message ?? errBody.message;
+    const code = errBody.error?.code ?? errBody.code;
+    const details = errBody.error?.details ?? errBody.details;
 
     throw new ApiError(
-      errBody.message || defaultMessage,
+      getFriendlyHttpMessage(response.status, rawMessage),
       response.status,
-      errBody.code,
-      errBody.details
+      code,
+      details
     );
   }
 
-  if (
-    parsed &&
-    typeof parsed === "object" &&
-    "data" in parsed
-  ) {
+  if (parsed && typeof parsed === "object" && "data" in parsed) {
     return (parsed as ApiSuccessResponse<T>).data;
   }
 
