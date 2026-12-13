@@ -11,12 +11,14 @@ import {
   MonitorCheck,
   Ticket,
   Tv,
+  Users,
+  Wrench,
 } from "lucide-react";
 import WorkspaceShell, { type WorkspaceNavItem } from "./WorkspaceShell";
 import { isValidClerkPublishableKey } from "@/lib/clerk-config";
 import { getInitials, type StaffProfileInfo } from "@/lib/staff-queue-service";
 
-export type StaffSection = "overview" | "tokens" | "counters" | "setup";
+export type StaffSection = "overview" | "tokens" | "counters" | "services" | "staff" | "setup";
 
 const HAS_CLERK_KEY = isValidClerkPublishableKey(
   process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
@@ -69,6 +71,18 @@ export default function StaffShell({
     },
     ...(staffProfile?.role === "ADMIN"
       ? [
+          {
+            key: "services",
+            label: "Services",
+            icon: Wrench,
+            onClick: () => onSelectSection("services"),
+          },
+          {
+            key: "staff",
+            label: "Staff",
+            icon: Users,
+            onClick: () => onSelectSection("staff"),
+          },
           {
             key: "setup",
             label: "Organization Setup",

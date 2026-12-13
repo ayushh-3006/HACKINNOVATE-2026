@@ -458,6 +458,18 @@ export async function createOrgServiceRequest(
   return apiClient.post<BackendServiceDto>("/api/services", payload, { token: authToken });
 }
 
+export async function updateOrgServiceRequest(
+  serviceId: string,
+  payload: { name?: string; description?: string | null; estimatedServiceMinutes?: number },
+  authToken: string
+): Promise<BackendServiceDto> {
+  return apiClient.patch<BackendServiceDto>(
+    `/api/services/${encodeURIComponent(serviceId)}`,
+    payload,
+    { token: authToken }
+  );
+}
+
 export async function updateOrgServiceStatusRequest(
   serviceId: string,
   isActive: boolean,
@@ -509,7 +521,12 @@ export async function createOrgStaffRequest(
 
 export async function updateOrgStaffRequest(
   staffId: string,
-  payload: { isActive?: boolean; role?: BackendStaffRole },
+  payload: {
+    name?: string;
+    email?: string;
+    role?: BackendStaffRole;
+    isActive?: boolean;
+  },
   authToken: string
 ): Promise<BackendStaffProfileDto> {
   return apiClient.patch<BackendStaffProfileDto>(

@@ -48,9 +48,11 @@ const PAGE_LIMIT = 10;
 export default function StaffDashboardClient({
   serverClerkConfigured = HAS_CLERK_KEY,
   missingClerkKeys = [],
+  initialSection = "overview",
 }: {
   serverClerkConfigured?: boolean;
   missingClerkKeys?: string[];
+  initialSection?: StaffSection;
 } = {}) {
   if (!HAS_CLERK_KEY || !serverClerkConfigured) {
     const missingDesc =
@@ -89,15 +91,16 @@ export default function StaffDashboardClient({
       </StaffShell>
     );
   }
-  return <ClerkStaffDashboard />;
+  return <ClerkStaffDashboard initialSection={initialSection} />;
 }
 
-function ClerkStaffDashboard() {
+function ClerkStaffDashboard({ initialSection }: { initialSection: StaffSection }) {
   const { isLoaded, userId, getToken } = useAuth();
   const { user } = useUser();
 
   return (
     <StaffDashboardView
+      initialSection={initialSection}
       isAuthLoaded={isLoaded}
       isSignedIn={Boolean(userId)}
       getToken={getToken}
@@ -107,17 +110,19 @@ function ClerkStaffDashboard() {
 }
 
 function StaffDashboardView({
+  initialSection,
   isAuthLoaded,
   isSignedIn,
   getToken,
   fallbackUserName,
 }: {
+  initialSection: StaffSection;
   isAuthLoaded: boolean;
   isSignedIn: boolean;
   getToken: () => Promise<string | null>;
   fallbackUserName?: string | null;
 }) {
-  const [section, setSection] = useState<StaffSection>("overview");
+  const [section, setSection] = useState<StaffSection>(initialSection);
   const [staffProfile, setStaffProfile] = useState<StaffProfileInfo | null>(null);
   const [overview, setOverview] = useState<StaffDashboardOverview | null>(null);
   const [counters, setCounters] = useState<StaffCounterSnapshot[]>([]);
@@ -140,6 +145,11 @@ function StaffDashboardView({
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+
+  const isAdminSection =
+    section === "services" || section === "staff" || section === "setup";
+  const effectiveSection: StaffSection =
+    isAdminSection && staffProfile && staffProfile.role !== "ADMIN" ? "overview" : section;
 
   useEffect(() => {
     if (!isAuthLoaded || !isSignedIn) return;
@@ -288,7 +298,7 @@ function StaffDashboardView({
 
   return (
     <StaffShell
-      activeSection={section}
+      activeSection={effectiveSection}
       onSelectSection={setSection}
       waitingCount={waitingTotal}
       activeCountersCount={activeCountersTotal}
@@ -500,8 +510,43 @@ function StaffDashboardView({
             </div>
           ) : (
             <>
-              {section === "overview" && overview && (
+              {effectiveSection === "overview" && overview && (
                 <>
+                  {staffProfile?.role === "ADMIN" && overview.activeServices === 0 && (
+                    <SurfaceCard>
+                      <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
+                        <div>
+                          <div className="text-xs font-semibold uppercase tracking-wider text-indigo-300">
+                            Quick Admin Setup
+                          </div>
+                          <h2 className="mt-1 text-base font-semibold text-white">
+                            Add services and staff to start accepting tokens
+                          </h2>
+                          <p className="mt-0.5 text-xs text-white/60">
+                            Create your organization&apos;s services, add counters, and invite team
+                            members from the admin tabs.
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setSection("services")}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-semibold text-[#050505] hover:bg-white/90"
+                          >
+                            Add Services <ArrowRight size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSection("staff")}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/10"
+                          >
+                            Manage Staff
+                          </button>
+                        </div>
+                      </div>
+                    </SurfaceCard>
+                  )}
+
                   <section
                     aria-label="Queue overview metrics"
                     className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
@@ -584,7 +629,7 @@ function StaffDashboardView({
                 </>
               )}
 
-              {section === "tokens" && (
+              {effectiveSection === "tokens" && (
                 <SurfaceCard>
                   <RecentTokensSection
                     recentTokens={recentTokens}
@@ -600,7 +645,7 @@ function StaffDashboardView({
                 </SurfaceCard>
               )}
 
-              {section === "counters" && (
+              {effectiveSection === "counters" && (
                 <SurfaceCard>
                   <div>
                     <h2 className="text-base font-semibold text-white">Service Counters</h2>
@@ -621,14 +666,18 @@ function StaffDashboardView({
                 </SurfaceCard>
               )}
 
-              {section === "setup" &&
+              {(effectiveSection === "services" ||
+                effectiveSection === "staff" ||
+                effectiveSection === "setup") &&
                 staffProfile?.role === "ADMIN" &&
                 staffProfile.organizationId && (
                   <OrganizationSetupPanel
                     organizationId={staffProfile.organizationId}
                     actorStaffId={staffProfile.id}
+                    mode={effectiveSection === "setup" ? "all" : effectiveSection}
                     getToken={getToken}
                     onOrganizationUpdated={triggerReload}
+                    onOpenSection={setSection}
                   />
                 )}
             </>

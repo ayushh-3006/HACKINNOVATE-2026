@@ -241,7 +241,7 @@ function ClerkOrganizationRegistration() {
         authToken
       );
 
-      router.push("/dashboard");
+      router.push("/dashboard?section=services");
     } catch (err: unknown) {
       setSubmitError(
         err instanceof Error
