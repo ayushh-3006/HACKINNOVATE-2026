@@ -29,10 +29,10 @@ import {
   registerOrganizationRequest,
   slugifyOrganizationName,
 } from "@/lib/organization-service";
+import { INDIAN_MOBILE_ERROR, parseIndianMobile } from "@/lib/phone";
 
 const HAS_CLERK_KEY = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
 const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const PHONE_REGEX = /^\+?\d{7,15}$/;
 
 export default function RegisterOrganizationClient() {
   if (!HAS_CLERK_KEY) {
@@ -65,6 +65,7 @@ function ClerkOrganizationRegistration() {
 
   const [checkingMembership, setCheckingMembership] = useState(true);
   const [existingMembership, setExistingMembership] = useState<BackendStaffProfileDto | null>(null);
+  const [membershipCheckError, setMembershipCheckError] = useState<string | null>(null);
 
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
@@ -93,17 +94,32 @@ function ClerkOrganizationRegistration() {
     async function checkExistingStaff() {
       try {
         const token = await getToken();
-        if (!token) return;
+        if (!token) {
+          if (!cancelled) {
+            setMembershipCheckError("Authentication session is unavailable. Please sign in again.");
+          }
+          return;
+        }
         const staff = await apiClient.get<BackendStaffProfileDto>("/api/staff/me", {
           token,
         });
         if (!cancelled) {
           setExistingMembership(staff);
+          setMembershipCheckError(null);
         }
-      } catch {
-        // Unregistered users (403 STAFF_NOT_REGISTERED) can register a new organization
+      } catch (err: unknown) {
         if (!cancelled) {
-          setExistingMembership(null);
+          if (err instanceof ApiError && err.status === 403 && err.code === "STAFF_NOT_REGISTERED") {
+            setExistingMembership(null);
+            setMembershipCheckError(null);
+          } else {
+            setExistingMembership(null);
+            setMembershipCheckError(
+              err instanceof Error
+                ? err.message
+                : "Could not verify current organization membership."
+            );
+          }
         }
       } finally {
         if (!cancelled) {
@@ -133,7 +149,6 @@ function ClerkOrganizationRegistration() {
     const errors: Record<string, string> = {};
     const trimmedName = name.trim();
     const cleanSlug = (slug.trim() || slugifyOrganizationName(trimmedName)).toLowerCase();
-    const compactPhone = contactPhone.trim().replace(/[\s()-]/g, "");
 
     if (trimmedName.length < 2) {
       errors.name = "Organization name must be at least 2 characters.";
@@ -147,11 +162,23 @@ function ClerkOrganizationRegistration() {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(businessEmail.trim())) {
       errors.businessEmail = "Enter a valid business email address.";
     }
-    if (!PHONE_REGEX.test(compactPhone)) {
-      errors.contactPhone = "Enter a valid 7 to 15 digit phone number (e.g. +91 98765 43210).";
+    if (!parseIndianMobile(contactPhone)) {
+      errors.contactPhone = INDIAN_MOBILE_ERROR;
     }
 
     return errors;
+  }
+
+  function handlePhoneChange(value: string) {
+    setContactPhone(value);
+    if (!value.trim()) {
+      setFieldErrors((prev) => ({ ...prev, contactPhone: "" }));
+      return;
+    }
+    setFieldErrors((prev) => ({
+      ...prev,
+      contactPhone: parseIndianMobile(value) ? "" : INDIAN_MOBILE_ERROR,
+    }));
   }
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
@@ -180,6 +207,14 @@ function ClerkOrganizationRegistration() {
       }
 
       const resolvedSlug = (slug.trim() || slugifyOrganizationName(name)).toLowerCase();
+      const normalizedPhone = parseIndianMobile(contactPhone);
+      if (!normalizedPhone) {
+        setFieldErrors((prev) => ({ ...prev, contactPhone: INDIAN_MOBILE_ERROR }));
+        setSubmitError(INDIAN_MOBILE_ERROR);
+        setIsSubmitting(false);
+        return;
+      }
+
       await registerOrganizationRequest(
         {
           name: name.trim(),
@@ -187,7 +222,7 @@ function ClerkOrganizationRegistration() {
           businessType,
           ownerName: ownerName.trim(),
           businessEmail: businessEmail.trim().toLowerCase(),
-          contactPhone: contactPhone.trim(),
+          contactPhone: normalizedPhone,
           address: address.trim() ? address.trim() : null,
         },
         authToken
@@ -305,6 +340,13 @@ function ClerkOrganizationRegistration() {
         ) : (
           <form onSubmit={handleSubmit} noValidate className="grid gap-6 lg:grid-cols-3">
             <SurfaceCard className="space-y-5 lg:col-span-2">
+              {membershipCheckError && !submitError && (
+                <StateNotice
+                  kind="error"
+                  title="Server connection warning"
+                  message={membershipCheckError}
+                />
+              )}
               {submitError && (
                 <StateNotice
                   kind="error"
@@ -482,18 +524,31 @@ function ClerkOrganizationRegistration() {
                     <input
                       id="org-phone"
                       type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
                       required
                       value={contactPhone}
-                      onChange={(e) => {
-                        setContactPhone(e.target.value);
-                        setFieldErrors((prev) => ({ ...prev, contactPhone: "" }));
+                      onChange={(e) => handlePhoneChange(e.target.value)}
+                      onBlur={() => {
+                        if (contactPhone.trim()) {
+                          handlePhoneChange(contactPhone);
+                        }
                       }}
-                      placeholder="+91 98765 43210"
-                      className="h-10 w-full rounded-xl border border-white/12 bg-[#15151b] pl-9 pr-3 text-sm text-white placeholder:text-white/35 focus:border-indigo-400 focus:outline-none"
+                      placeholder="9876543210 or +91 98765 43210"
+                      aria-invalid={Boolean(fieldErrors.contactPhone)}
+                      className={`h-10 w-full rounded-xl border bg-[#15151b] pl-9 pr-3 text-sm text-white placeholder:text-white/35 focus:outline-none ${
+                        fieldErrors.contactPhone
+                          ? "border-rose-400/70 focus:border-rose-400"
+                          : "border-white/12 focus:border-indigo-400"
+                      }`}
                     />
                   </div>
-                  {fieldErrors.contactPhone && (
+                  {fieldErrors.contactPhone ? (
                     <p className="mt-1 text-xs text-rose-300">{fieldErrors.contactPhone}</p>
+                  ) : (
+                    <p className="mt-1 text-[11px] text-white/45">
+                      10-digit Indian mobile number (optional +91 prefix)
+                    </p>
                   )}
                 </div>
 

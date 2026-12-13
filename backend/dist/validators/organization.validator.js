@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.updateOrganizationSchema = exports.registerOrganizationSchema = exports.listOrganizationsQuerySchema = exports.organizationIdentifierParamSchema = exports.BUSINESS_TYPES = void 0;
 const zod_1 = require("zod");
+const phone_js_1 = require("../utils/phone.js");
 exports.BUSINESS_TYPES = [
     "HOSPITAL",
     "CLINIC",
@@ -12,7 +13,17 @@ exports.BUSINESS_TYPES = [
     "OTHER",
 ];
 const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const PHONE_REGEX = /^\+?\d{7,15}$/;
+const indianMobileSchema = zod_1.z.string().transform((val, ctx) => {
+    const parsed = (0, phone_js_1.parseIndianMobile)(val);
+    if (!parsed) {
+        ctx.addIssue({
+            code: zod_1.z.ZodIssueCode.custom,
+            message: phone_js_1.INDIAN_MOBILE_ERROR,
+        });
+        return zod_1.z.NEVER;
+    }
+    return parsed;
+});
 exports.organizationIdentifierParamSchema = zod_1.z.object({
     id: zod_1.z.string().trim().min(1, "Organization identifier is required").max(120),
 });
@@ -48,13 +59,7 @@ exports.registerOrganizationSchema = zod_1.z.object({
         .toLowerCase()
         .email("Valid business email is required")
         .max(200),
-    contactPhone: zod_1.z
-        .string()
-        .trim()
-        .transform((val) => val.replace(/[\s()-]/g, ""))
-        .refine((val) => PHONE_REGEX.test(val), {
-        message: "Contact phone must be a valid 7 to 15 digit phone number",
-    }),
+    contactPhone: indianMobileSchema,
     address: zod_1.z
         .string()
         .trim()
@@ -84,14 +89,7 @@ exports.updateOrganizationSchema = zod_1.z
         .email("Valid business email is required")
         .max(200)
         .optional(),
-    contactPhone: zod_1.z
-        .string()
-        .trim()
-        .transform((val) => val.replace(/[\s()-]/g, ""))
-        .refine((val) => PHONE_REGEX.test(val), {
-        message: "Contact phone must be a valid 7 to 15 digit phone number",
-    })
-        .optional(),
+    contactPhone: indianMobileSchema.optional(),
     address: zod_1.z
         .string()
         .trim()
