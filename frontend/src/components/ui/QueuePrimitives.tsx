@@ -3,9 +3,11 @@ import { AlertTriangle, Inbox, Loader2 } from "lucide-react";
 
 type BadgeVariant =
   | "waiting"
+  | "called"
   | "next"
   | "serving"
   | "completed"
+  | "skipped"
   | "cancelled"
   | "active"
   | "paused"
@@ -17,22 +19,26 @@ type BadgeVariant =
 const BADGE_STYLES: Record<BadgeVariant, string> = {
   serving: "border-emerald-400/35 bg-emerald-500/15 text-emerald-300",
   active: "border-emerald-400/35 bg-emerald-500/15 text-emerald-300",
+  called: "border-sky-400/45 bg-sky-500/20 text-sky-200",
   next: "border-indigo-400/35 bg-indigo-500/15 text-indigo-300",
   appointment: "border-indigo-400/30 bg-indigo-500/12 text-indigo-200",
   waiting: "border-amber-400/35 bg-amber-500/12 text-amber-200",
   paused: "border-amber-400/35 bg-amber-500/12 text-amber-200",
   "walk-in": "border-sky-400/30 bg-sky-500/12 text-sky-200",
   priority: "border-rose-400/35 bg-rose-500/15 text-rose-200",
+  skipped: "border-orange-400/35 bg-orange-500/15 text-orange-200",
   cancelled: "border-rose-400/35 bg-rose-500/15 text-rose-200",
   completed: "border-white/15 bg-white/[0.06] text-white/70",
   neutral: "border-white/15 bg-white/[0.06] text-white/75",
 };
 
 const BADGE_LABELS: Record<BadgeVariant, string> = {
-  serving: "Now Serving",
+  serving: "Serving",
+  called: "Called",
   next: "Up Next",
   waiting: "Waiting",
-  completed: "Served",
+  completed: "Completed",
+  skipped: "Skipped",
   cancelled: "Cancelled",
   active: "Active",
   paused: "Paused",
@@ -116,11 +122,21 @@ export function StateNotice({
     return (
       <div
         role="status"
-        className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-white/10 bg-[#0e0e12] px-6 py-10 text-center"
+        aria-live="polite"
+        className="space-y-4 rounded-2xl border border-white/10 bg-[#0e0e12] p-6"
       >
-        <Loader2 size={22} className="animate-spin text-indigo-300" />
-        <div className="text-sm font-semibold text-white">{title}</div>
-        <p className="max-w-md text-xs text-white/60">{message}</p>
+        <div className="flex items-center gap-3">
+          <Loader2 size={20} className="shrink-0 animate-spin text-indigo-300" />
+          <div>
+            <div className="text-sm font-semibold text-white">{title}</div>
+            <p className="text-xs text-white/60">{message}</p>
+          </div>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3" aria-hidden="true">
+          <div className="h-16 animate-pulse rounded-xl bg-[#15151b]" />
+          <div className="h-16 animate-pulse rounded-xl bg-[#15151b]" />
+          <div className="h-16 animate-pulse rounded-xl bg-[#15151b]" />
+        </div>
       </div>
     );
   }
