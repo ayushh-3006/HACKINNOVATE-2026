@@ -1,4 +1,11 @@
-export type TokenStatus = "waiting" | "next" | "serving" | "completed" | "cancelled";
+export type TokenStatus =
+  | "waiting"
+  | "called"
+  | "next"
+  | "serving"
+  | "completed"
+  | "skipped"
+  | "cancelled";
 export type LaneType = "appointment" | "walk-in" | "priority";
 export type CounterStatus = "active" | "paused";
 
@@ -16,9 +23,11 @@ export interface ServiceCounter {
   name: string;
   desk: string;
   staffName: string;
+  serviceId: string;
   serviceName: string;
   status: CounterStatus;
   currentTokenId: string | null;
+  waitingCount: number;
   servedToday: number;
   avgServiceMins: number;
   pauseNote?: string;
@@ -26,7 +35,9 @@ export interface ServiceCounter {
 
 export interface QueueToken {
   tokenId: string;
+  backendId?: string;
   visitorName: string;
+  mobileNumber?: string;
   serviceId: string;
   serviceName: string;
   lane: LaneType;
@@ -47,44 +58,51 @@ export interface AppointmentSlot {
   counterName: string;
 }
 
+export interface ServiceHistoryItem {
+  tokenNumber: string;
+  serviceName: string;
+  date: string;
+  finalStatus: "completed" | "skipped" | "cancelled";
+}
+
 export const ORGANIZATION_INFO = {
-  name: "City Care Center",
-  branch: "Main Service Hub · Sector 4",
+  name: "QueueFlow Service Hub",
+  branch: "Central Branch · Sector 4",
   hours: "Mon–Sat · 9:00 AM – 6:00 PM",
 };
 
 export const SERVICES: ServiceCategory[] = [
   {
-    id: "consultation",
-    name: "General Consultation",
+    id: "banking",
+    name: "Banking Services",
     prefix: "A",
     avgMinutes: 4,
-    activeCounters: ["Counter 2", "Counter 3"],
-    description: "Primary desk check-ins, reviews, and scheduled consultations.",
+    activeCounters: ["Counter 1", "Counter 2"],
+    description: "Account services, deposits, passbook updates, and teller assistance.",
   },
   {
-    id: "diagnostics",
-    name: "Diagnostics & Lab",
+    id: "support",
+    name: "Customer Support",
     prefix: "B",
+    avgMinutes: 5,
+    activeCounters: ["Counter 3"],
+    description: "Service requests, account resolution, and guided support.",
+  },
+  {
+    id: "verification",
+    name: "Document Verification",
+    prefix: "C",
     avgMinutes: 6,
     activeCounters: ["Counter 4"],
-    description: "Sample collection, report verification, and test check-ins.",
+    description: "KYC checks, certificate attestation, and document review.",
   },
   {
-    id: "billing",
-    name: "Billing & Records",
-    prefix: "C",
-    avgMinutes: 3,
-    activeCounters: ["Counter 1", "Counter 3"],
-    description: "Receipts, insurance desk, and document updates.",
-  },
-  {
-    id: "priority",
-    name: "Priority & Senior Care",
+    id: "enquiry",
+    name: "General Enquiry",
     prefix: "P",
-    avgMinutes: 4,
-    activeCounters: ["Counter 2"],
-    description: "Dedicated fast-track support for senior citizens and urgent visits.",
+    avgMinutes: 3,
+    activeCounters: ["Counter 2", "Counter 3"],
+    description: "Quick information desk, form guidance, and status enquiries.",
   },
 ];
 
@@ -101,45 +119,53 @@ export const INITIAL_COUNTERS: ServiceCounter[] = [
   {
     id: "c1",
     name: "Counter 1",
-    desk: "Desk A · Billing",
+    desk: "Desk A · Banking Teller",
     staffName: "Meera Nair",
-    serviceName: "Billing & Records",
+    serviceId: "banking",
+    serviceName: "Banking Services",
     status: "paused",
     currentTokenId: null,
+    waitingCount: 0,
     servedToday: 19,
-    avgServiceMins: 3,
-    pauseNote: "Resumes at 10:45 AM · Pending tokens routed to Counter 3",
+    avgServiceMins: 4,
+    pauseNote: "Resumes at 10:45 AM · Banking visitors routed to Counter 2",
   },
   {
     id: "c2",
     name: "Counter 2",
-    desk: "Desk B · Consultation",
-    staffName: "Dr. R. Rao",
-    serviceName: "General Consultation",
+    desk: "Desk B · Banking & Enquiry",
+    staffName: "Raghav Rao",
+    serviceId: "banking",
+    serviceName: "Banking Services",
     status: "active",
     currentTokenId: "A-102",
+    waitingCount: 3,
     servedToday: 14,
     avgServiceMins: 4,
   },
   {
     id: "c3",
     name: "Counter 3",
-    desk: "Desk C · Multi-Service",
+    desk: "Desk C · Support & Enquiry",
     staffName: "Karan Verma",
-    serviceName: "General Consultation & Billing",
+    serviceId: "support",
+    serviceName: "Customer Support",
     status: "active",
-    currentTokenId: "C-301",
+    currentTokenId: "B-204",
+    waitingCount: 2,
     servedToday: 16,
-    avgServiceMins: 4,
+    avgServiceMins: 5,
   },
   {
     id: "c4",
     name: "Counter 4",
-    desk: "Desk D · Diagnostics",
+    desk: "Desk D · Verification",
     staffName: "Priya Deshmukh",
-    serviceName: "Diagnostics & Lab",
+    serviceId: "verification",
+    serviceName: "Document Verification",
     status: "active",
-    currentTokenId: "B-204",
+    currentTokenId: "C-301",
+    waitingCount: 1,
     servedToday: 11,
     avgServiceMins: 6,
   },
@@ -149,8 +175,8 @@ export const INITIAL_TOKENS: QueueToken[] = [
   {
     tokenId: "A-102",
     visitorName: "Rohan Mehta",
-    serviceId: "consultation",
-    serviceName: "General Consultation",
+    serviceId: "banking",
+    serviceName: "Banking Services",
     lane: "appointment",
     status: "serving",
     counterId: "c2",
@@ -161,83 +187,83 @@ export const INITIAL_TOKENS: QueueToken[] = [
     issuedAt: "10:02 AM",
   },
   {
-    tokenId: "C-301",
-    visitorName: "Sunita Kulkarni",
-    serviceId: "billing",
-    serviceName: "Billing & Records",
-    lane: "walk-in",
+    tokenId: "B-204",
+    visitorName: "Arjun Joshi",
+    serviceId: "support",
+    serviceName: "Customer Support",
+    lane: "appointment",
     status: "serving",
     counterId: "c3",
     counterName: "Counter 3",
-    position: 0,
-    estimatedWaitMins: 0,
-    issuedAt: "10:08 AM",
-  },
-  {
-    tokenId: "B-204",
-    visitorName: "Arjun Joshi",
-    serviceId: "diagnostics",
-    serviceName: "Diagnostics & Lab",
-    lane: "appointment",
-    status: "serving",
-    counterId: "c4",
-    counterName: "Counter 4",
     position: 0,
     estimatedWaitMins: 0,
     slotTime: "10:20 AM",
     issuedAt: "10:11 AM",
   },
   {
+    tokenId: "C-301",
+    visitorName: "Sunita Kulkarni",
+    serviceId: "verification",
+    serviceName: "Document Verification",
+    lane: "walk-in",
+    status: "serving",
+    counterId: "c4",
+    counterName: "Counter 4",
+    position: 0,
+    estimatedWaitMins: 0,
+    issuedAt: "10:08 AM",
+  },
+  {
     tokenId: "A-103",
     visitorName: "Neha Kapoor",
-    serviceId: "consultation",
-    serviceName: "General Consultation",
+    serviceId: "banking",
+    serviceName: "Banking Services",
     lane: "appointment",
-    status: "next",
+    status: "called",
     counterId: "c2",
     counterName: "Counter 2",
     position: 1,
-    estimatedWaitMins: 3,
+    estimatedWaitMins: 2,
     slotTime: "10:25 AM",
     issuedAt: "10:12 AM",
   },
   {
     tokenId: "A-104",
     visitorName: "Ananya Verma",
-    serviceId: "consultation",
-    serviceName: "General Consultation",
+    serviceId: "banking",
+    serviceName: "Banking Services",
     lane: "appointment",
     status: "waiting",
     counterId: "c2",
     counterName: "Counter 2",
     position: 2,
-    estimatedWaitMins: 6,
+    estimatedWaitMins: 8,
     slotTime: "10:30 AM",
     issuedAt: "10:14 AM",
-    notes: "Follow-up consultation check-in",
+    notes: "Passbook & account check-in",
   },
   {
     tokenId: "P-004",
     visitorName: "Harish Iyer",
-    serviceId: "priority",
-    serviceName: "Priority & Senior Care",
+    serviceId: "enquiry",
+    serviceName: "General Enquiry",
     lane: "priority",
     status: "next",
     counterId: "c2",
     counterName: "Counter 2",
     position: 1,
-    estimatedWaitMins: 2,
+    estimatedWaitMins: 3,
     issuedAt: "10:19 AM",
   },
   {
     tokenId: "B-205",
     visitorName: "Divya Menon",
-    serviceId: "diagnostics",
-    serviceName: "Diagnostics & Lab",
+    serviceId: "support",
+    serviceName: "Customer Support",
     lane: "walk-in",
     status: "next",
-    counterId: "c4",
-    counterName: "Counter 4",
+    counterId: "c3",
+    counterName: "Counter 3",
     position: 1,
     estimatedWaitMins: 5,
     issuedAt: "10:20 AM",
@@ -245,21 +271,21 @@ export const INITIAL_TOKENS: QueueToken[] = [
   {
     tokenId: "C-302",
     visitorName: "Vikram Patel",
-    serviceId: "billing",
-    serviceName: "Billing & Records",
+    serviceId: "verification",
+    serviceName: "Document Verification",
     lane: "walk-in",
     status: "waiting",
-    counterId: "c3",
-    counterName: "Counter 3",
+    counterId: "c4",
+    counterName: "Counter 4",
     position: 2,
-    estimatedWaitMins: 7,
+    estimatedWaitMins: 10,
     issuedAt: "10:22 AM",
   },
   {
     tokenId: "A-105",
     visitorName: "Farhan Siddiqui",
-    serviceId: "consultation",
-    serviceName: "General Consultation",
+    serviceId: "enquiry",
+    serviceName: "General Enquiry",
     lane: "walk-in",
     status: "waiting",
     counterId: "c3",
@@ -271,8 +297,8 @@ export const INITIAL_TOKENS: QueueToken[] = [
   {
     tokenId: "A-101",
     visitorName: "Kavita Rao",
-    serviceId: "consultation",
-    serviceName: "General Consultation",
+    serviceId: "banking",
+    serviceName: "Banking Services",
     lane: "appointment",
     status: "completed",
     counterId: "c2",
@@ -281,6 +307,60 @@ export const INITIAL_TOKENS: QueueToken[] = [
     estimatedWaitMins: 0,
     slotTime: "10:00 AM",
     issuedAt: "09:50 AM",
+  },
+  {
+    tokenId: "B-203",
+    visitorName: "Suresh Nair",
+    serviceId: "support",
+    serviceName: "Customer Support",
+    lane: "walk-in",
+    status: "completed",
+    counterId: "c3",
+    counterName: "Counter 3",
+    position: 0,
+    estimatedWaitMins: 0,
+    issuedAt: "09:55 AM",
+  },
+  {
+    tokenId: "C-300",
+    visitorName: "Pooja Kulkarni",
+    serviceId: "verification",
+    serviceName: "Document Verification",
+    lane: "appointment",
+    status: "skipped",
+    counterId: "c4",
+    counterName: "Counter 4",
+    position: 0,
+    estimatedWaitMins: 0,
+    slotTime: "09:45 AM",
+    issuedAt: "09:38 AM",
+  },
+];
+
+export const INITIAL_SERVICE_HISTORY: ServiceHistoryItem[] = [
+  {
+    tokenNumber: "A-089",
+    serviceName: "Banking Services",
+    date: "Dec 09, 2026",
+    finalStatus: "completed",
+  },
+  {
+    tokenNumber: "C-241",
+    serviceName: "Document Verification",
+    date: "Nov 28, 2026",
+    finalStatus: "completed",
+  },
+  {
+    tokenNumber: "B-174",
+    serviceName: "Customer Support",
+    date: "Nov 14, 2026",
+    finalStatus: "skipped",
+  },
+  {
+    tokenNumber: "P-012",
+    serviceName: "General Enquiry",
+    date: "Oct 30, 2026",
+    finalStatus: "completed",
   },
 ];
 
@@ -295,13 +375,17 @@ export function findTokenById(tokenId: string, list: QueueToken[] = INITIAL_TOKE
 
 export function createMockToken({
   visitorName,
+  mobileNumber,
   serviceId,
+  counterId,
   lane,
   slotTime,
   notes,
 }: {
   visitorName: string;
+  mobileNumber?: string;
   serviceId: string;
+  counterId?: string;
   lane: LaneType;
   slotTime?: string;
   notes?: string;
@@ -309,21 +393,25 @@ export function createMockToken({
   const service = SERVICES.find((s) => s.id === serviceId) ?? SERVICES[0];
   const randomSuffix = 106 + (visitorName.trim().length % 20);
   const tokenId = `${service.prefix}-${randomSuffix}`;
-  const counterName = service.activeCounters[0] ?? "Counter 2";
-  const counter = INITIAL_COUNTERS.find((c) => c.name === counterName) ?? INITIAL_COUNTERS[1];
-  const position = lane === "priority" ? 1 : 3;
+  const selectedCounter =
+    INITIAL_COUNTERS.find((c) => c.id === counterId) ??
+    INITIAL_COUNTERS.find((c) => c.name === service.activeCounters[0] && c.status === "active") ??
+    INITIAL_COUNTERS.find((c) => c.status === "active") ??
+    INITIAL_COUNTERS[1];
+  const position = Math.max(1, selectedCounter.waitingCount + 1);
 
   return {
     tokenId,
     visitorName: visitorName.trim() || "Walk-In Visitor",
+    mobileNumber: mobileNumber?.trim() || undefined,
     serviceId: service.id,
     serviceName: service.name,
     lane,
     status: "waiting",
-    counterId: counter.id,
-    counterName: counter.name,
+    counterId: selectedCounter.id,
+    counterName: selectedCounter.name,
     position,
-    estimatedWaitMins: position * service.avgMinutes,
+    estimatedWaitMins: position * selectedCounter.avgServiceMins,
     slotTime,
     issuedAt: "Just now",
     notes: notes?.trim() || undefined,

@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import WorkspaceShell, { type WorkspaceNavItem } from "./WorkspaceShell";
 import { ORGANIZATION_INFO } from "@/lib/queue-mock";
+import { DEFAULT_STAFF_PROFILE, type StaffProfileInfo } from "@/lib/staff-queue-service";
 
 export type StaffSection = "overview" | "tokens" | "counters" | "appointments";
 
@@ -24,24 +25,26 @@ export default function StaffShell({
   onSelectSection,
   waitingCount,
   activeCountersCount,
+  staffProfile = DEFAULT_STAFF_PROFILE,
   children,
 }: {
   activeSection: StaffSection;
   onSelectSection: (section: StaffSection) => void;
   waitingCount: number;
   activeCountersCount: number;
+  staffProfile?: StaffProfileInfo;
   children: ReactNode;
 }) {
   const navItems: WorkspaceNavItem[] = [
     {
       key: "overview",
-      label: "Dashboard Overview",
+      label: "Overview",
       icon: LayoutDashboard,
       onClick: () => onSelectSection("overview"),
     },
     {
       key: "tokens",
-      label: "Queue & Tokens",
+      label: "Current Queue",
       icon: Ticket,
       badge: waitingCount,
       onClick: () => onSelectSection("tokens"),
@@ -82,7 +85,7 @@ export default function StaffShell({
         </div>
       }
       sidebarFooter={
-        <div className="rounded-2xl border border-white/10 bg-[#0e0e12] p-3 space-y-2">
+        <div className="space-y-2 rounded-2xl border border-white/10 bg-[#0e0e12] p-3">
           <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-white/45">
             Public Views
           </div>
@@ -109,13 +112,27 @@ export default function StaffShell({
         </div>
       }
       headerActions={
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           <Link
             href="/queue"
-            className="hidden items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-white/85 transition hover:bg-white/10 sm:inline-flex"
+            className="hidden items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-white/85 transition hover:bg-white/10 md:inline-flex"
           >
             <Tv size={13} className="text-emerald-300" /> Public Queue
           </Link>
+
+          <div className="hidden items-center gap-2 rounded-xl border border-white/10 bg-[#0e0e12] px-2.5 py-1 sm:flex">
+            <span
+              aria-hidden="true"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-indigo-500/25 text-[10px] font-bold text-indigo-200"
+            >
+              {staffProfile.initials}
+            </span>
+            <div className="leading-tight">
+              <div className="text-xs font-semibold text-white">{staffProfile.name}</div>
+              <div className="text-[10px] text-white/50">{staffProfile.role}</div>
+            </div>
+          </div>
+
           {HAS_CLERK_KEY ? (
             <>
               <UserButton />
@@ -139,19 +156,33 @@ export default function StaffShell({
         </div>
       }
       mobileExtraActions={
-        <div className="grid grid-cols-2 gap-2 lg:hidden">
-          <Link
-            href="/queue"
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-xs font-medium text-white/85"
-          >
-            <Tv size={13} /> Public Queue
-          </Link>
-          <Link
-            href="/login"
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-xs font-medium text-white/85"
-          >
-            <LogOut size={13} /> Sign out
-          </Link>
+        <div className="space-y-3 lg:hidden">
+          <div className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-[#0e0e12] p-2.5">
+            <span
+              aria-hidden="true"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-indigo-500/25 text-xs font-bold text-indigo-200"
+            >
+              {staffProfile.initials}
+            </span>
+            <div>
+              <div className="text-xs font-semibold text-white">{staffProfile.name}</div>
+              <div className="text-[11px] text-white/55">{staffProfile.role}</div>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <Link
+              href="/queue"
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-xs font-medium text-white/85"
+            >
+              <Tv size={13} /> Public Queue
+            </Link>
+            <Link
+              href="/login"
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-xs font-medium text-white/85"
+            >
+              <LogOut size={13} /> Sign out
+            </Link>
+          </div>
         </div>
       }
     >
