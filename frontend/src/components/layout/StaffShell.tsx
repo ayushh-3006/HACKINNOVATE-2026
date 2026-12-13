@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { SignOutButton, UserButton } from "@clerk/nextjs";
 import {
+  Building2,
   ExternalLink,
   LayoutDashboard,
   LogOut,
@@ -14,7 +15,7 @@ import {
 import WorkspaceShell, { type WorkspaceNavItem } from "./WorkspaceShell";
 import { getInitials, type StaffProfileInfo } from "@/lib/staff-queue-service";
 
-export type StaffSection = "overview" | "tokens" | "counters";
+export type StaffSection = "overview" | "tokens" | "counters" | "setup";
 
 const HAS_CLERK_KEY = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
 
@@ -38,6 +39,9 @@ export default function StaffShell({
   const displayName = staffProfile?.name ?? fallbackUserName ?? "Staff Member";
   const displayRole = staffProfile?.role ?? "Queue Staff";
   const initials = staffProfile?.initials ?? getInitials(displayName);
+  const orgSlugQuery = staffProfile?.organization?.slug
+    ? `?org=${encodeURIComponent(staffProfile.organization.slug)}`
+    : "";
 
   const navItems: WorkspaceNavItem[] = [
     {
@@ -60,6 +64,16 @@ export default function StaffShell({
       badge: activeCountersCount,
       onClick: () => onSelectSection("counters"),
     },
+    ...(staffProfile?.role === "ADMIN"
+      ? [
+          {
+            key: "setup",
+            label: "Organization Setup",
+            icon: Building2,
+            onClick: () => onSelectSection("setup"),
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -76,11 +90,15 @@ export default function StaffShell({
       sidebarHeader={
         <div className="rounded-2xl border border-white/10 bg-[#0e0e12] p-3.5">
           <div className="text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
-            Staff Account
+            {staffProfile?.organization?.businessTypeLabel ?? "Organization Account"}
           </div>
-          <div className="mt-1 truncate text-sm font-semibold text-white">{displayName}</div>
-          <div className="mt-0.5 text-xs text-white/55">
-            {staffProfile ? `Role: ${staffProfile.role}` : "Checking backend staff role..."}
+          <div className="mt-1 truncate text-sm font-semibold text-white">
+            {staffProfile?.organization?.name ?? displayName}
+          </div>
+          <div className="mt-0.5 truncate text-xs text-white/55">
+            {staffProfile
+              ? `${displayName} · ${staffProfile.role}`
+              : "Checking backend staff role..."}
           </div>
         </div>
       }
@@ -90,7 +108,7 @@ export default function StaffShell({
             Public Views
           </div>
           <Link
-            href="/queue"
+            href={`/queue${orgSlugQuery}`}
             className="flex items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium text-white/75 transition hover:bg-white/[0.06] hover:text-white"
           >
             <span className="flex items-center gap-2">
@@ -100,7 +118,7 @@ export default function StaffShell({
             <ExternalLink size={12} className="text-white/40" />
           </Link>
           <Link
-            href="/book"
+            href={`/book${orgSlugQuery}`}
             className="flex items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium text-white/75 transition hover:bg-white/[0.06] hover:text-white"
           >
             <span className="flex items-center gap-2">
@@ -114,7 +132,7 @@ export default function StaffShell({
       headerActions={
         <div className="flex items-center gap-2.5">
           <Link
-            href="/queue"
+            href={`/queue${orgSlugQuery}`}
             className="hidden items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-white/85 transition hover:bg-white/10 md:inline-flex"
           >
             <Tv size={13} className="text-emerald-300" /> Public Queue

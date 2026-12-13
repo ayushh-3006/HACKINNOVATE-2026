@@ -1,17 +1,27 @@
 import type { NextFunction, Request, RequestHandler, Response } from "express";
-import { clerkMiddleware, getAuth } from "@clerk/express";
-import type { StaffRole } from "@prisma/client";
+import { clerkClient, clerkMiddleware, getAuth } from "@clerk/express";
+import type { BusinessType, StaffRole } from "@prisma/client";
 import { getPrismaClient } from "../config/database.js";
 import { env } from "../config/env.js";
 import { AppError } from "../utils/AppError.js";
 
+export interface AuthenticatedOrganization {
+  id: string;
+  name: string;
+  slug: string;
+  businessType: BusinessType;
+  isActive: boolean;
+}
+
 export interface AuthenticatedStaff {
   id: string;
-  clerkUserId: string;
+  organizationId: string;
+  clerkUserId: string | null;
   name: string;
   email: string;
   role: StaffRole;
   isActive: boolean;
+  organization: AuthenticatedOrganization;
 }
 
 declare global {
@@ -33,6 +43,25 @@ const clerkExpressMiddleware = isClerkEnvPresent
       next();
     };
 
+const AUTH_STAFF_SELECT = {
+  id: true,
+  organizationId: true,
+  clerkUserId: true,
+  name: true,
+  email: true,
+  role: true,
+  isActive: true,
+  organization: {
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      businessType: true,
+      isActive: true,
+    },
+  },
+} as const;
+
 export const authAdapter = {
   isConfigured(): boolean {
     return Boolean(env.CLERK_SECRET_KEY && env.CLERK_PUBLISHABLE_KEY);
@@ -40,6 +69,24 @@ export const authAdapter = {
   getUserId(req: Request): string | null {
     try {
       return getAuth(req).userId ?? null;
+    } catch {
+      return null;
+    }
+  },
+  async getVerifiedEmail(clerkUserId: string): Promise<string | null> {
+    if (!this.isConfigured()) {
+      return null;
+    }
+    try {
+      const user = await clerkClient.users.getUser(clerkUserId);
+      const primary = user.emailAddresses.find((e) => e.id === user.primaryEmailAddressId);
+      if (primary?.verification?.status === "verified" && primary.emailAddress) {
+        return primary.emailAddress.trim().toLowerCase();
+      }
+      const anyVerified = user.emailAddresses.find(
+        (e) => e.verification?.status === "verified" && Boolean(e.emailAddress)
+      );
+      return anyVerified ? anyVerified.emailAddress.trim().toLowerCase() : null;
     } catch {
       return null;
     }
@@ -83,17 +130,45 @@ export async function requireStaff(
 
   try {
     const prisma = getPrismaClient();
-    const staff = await prisma.staff.findUnique({
+    let staff = await prisma.staff.findUnique({
       where: { clerkUserId },
-      select: {
-        id: true,
-        clerkUserId: true,
-        name: true,
-        email: true,
-        role: true,
-        isActive: true,
-      },
+      select: AUTH_STAFF_SELECT,
     });
+
+    // If not yet bound by clerkUserId, safely claim an existing unclaimed staff record
+    // whose email matches the user's verified Clerk email.
+    if (!staff) {
+      const verifiedEmail = await authAdapter.getVerifiedEmail(clerkUserId);
+      if (verifiedEmail) {
+        const pendingMatches = await prisma.staff.findMany({
+          where: { email: verifiedEmail, clerkUserId: null },
+          select: AUTH_STAFF_SELECT,
+          take: 2,
+        });
+
+        if (pendingMatches.length === 1) {
+          const pending = pendingMatches[0];
+          if (!pending.isActive) {
+            next(new AppError("Staff account is inactive", 403, "STAFF_INACTIVE"));
+            return;
+          }
+          if (!pending.organization.isActive) {
+            next(new AppError("Organization is currently inactive", 403, "ORGANIZATION_INACTIVE"));
+            return;
+          }
+
+          await prisma.staff.updateMany({
+            where: { id: pending.id, clerkUserId: null },
+            data: { clerkUserId },
+          });
+
+          staff = await prisma.staff.findUnique({
+            where: { clerkUserId },
+            select: AUTH_STAFF_SELECT,
+          });
+        }
+      }
+    }
 
     if (!staff) {
       next(
@@ -108,6 +183,11 @@ export async function requireStaff(
 
     if (!staff.isActive) {
       next(new AppError("Staff account is inactive", 403, "STAFF_INACTIVE"));
+      return;
+    }
+
+    if (!staff.organization.isActive) {
+      next(new AppError("Organization is currently inactive", 403, "ORGANIZATION_INACTIVE"));
       return;
     }
 

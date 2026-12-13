@@ -8,8 +8,10 @@ export const createStaffSchema = z.object({
   clerkUserId: z
     .string()
     .trim()
-    .min(1, "Clerk user ID is required")
-    .max(200, "Clerk user ID is too long"),
+    .min(1, "Clerk user ID cannot be empty")
+    .max(200, "Clerk user ID is too long")
+    .nullable()
+    .optional(),
   name: z.string().trim().min(1, "Staff name is required").max(120, "Staff name is too long"),
   email: z.string().trim().email("Valid email address is required").max(200),
   role: z.enum(["ADMIN", "STAFF"]),

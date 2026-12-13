@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from "express";
 import * as queueService from "../services/queue.service.js";
 import * as tokenService from "../services/token.service.js";
 import { AppError } from "../utils/AppError.js";
+import type { OrganizationFilterQuery } from "../validators/service.validator.js";
 import type { CreateTokenInput } from "../validators/token.validator.js";
 
 export async function createTokenController(
@@ -23,7 +24,8 @@ export async function getTokenByIdController(
   next: NextFunction
 ): Promise<void> {
   try {
-    const token = await tokenService.getPublicTokenById(req.params.id);
+    const query = (res.locals.validatedQuery as OrganizationFilterQuery | undefined) ?? undefined;
+    const token = await tokenService.getPublicTokenById(req.params.id, query);
     res.status(200).json({ success: true, data: token });
   } catch (err) {
     next(err);
@@ -68,7 +70,10 @@ export async function getTokenHistoryController(
   next: NextFunction
 ): Promise<void> {
   try {
-    const history = await tokenService.getTokenHistory(req.params.id);
+    if (!req.staff) {
+      throw new AppError("Staff authentication required", 403, "STAFF_NOT_REGISTERED");
+    }
+    const history = await tokenService.getTokenHistory(req.params.id, req.staff.organizationId);
     res.status(200).json({ success: true, data: history });
   } catch (err) {
     next(err);

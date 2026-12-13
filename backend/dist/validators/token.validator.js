@@ -7,6 +7,7 @@ exports.tokenIdParamSchema = zod_1.z.object({
     id: zod_1.z.string().trim().uuid("Invalid token ID"),
 });
 exports.createTokenSchema = zod_1.z.object({
+    organizationId: zod_1.z.string().trim().uuid("Invalid organization ID").optional(),
     customerName: zod_1.z
         .string()
         .trim()

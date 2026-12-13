@@ -11,6 +11,16 @@ enum StaffRole {
   STAFF
 }
 
+enum BusinessType {
+  HOSPITAL
+  CLINIC
+  SALON
+  PARLOUR
+  BANK
+  GOVERNMENT
+  OTHER
+}
+
 enum TokenStatus {
   WAITING
   CALLED
@@ -18,75 +28,118 @@ enum TokenStatus {
   SKIPPED
 }
 
-model Staff {
-  id          String       @id @default(uuid())
-  clerkUserId String       @unique
-  name        String
-  email       String
-  role        StaffRole    @default(STAFF)
-  isActive    Boolean      @default(true)
-  createdAt   DateTime     @default(now()) @db.Timestamptz(3)
-  updatedAt   DateTime     @updatedAt @db.Timestamptz(3)
-  counters    Counter[]    @relation("StaffCounters")
-  tokenEvents TokenEvent[] @relation("StaffTokenEvents")
+model Organization {
+  id            String       @id @default(uuid())
+  name          String
+  slug          String       @unique
+  businessType  BusinessType @default(CLINIC)
+  ownerName     String
+  businessEmail String       @unique
+  contactPhone  String
+  address       String?
+  isActive      Boolean      @default(true)
+  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime     @updatedAt @db.Timestamptz(3)
+  staff         Staff[]
+  services      Service[]
+  counters      Counter[]
+  tokens        Token[]
 
+  @@index([isActive])
+  @@index([businessType])
+  @@index([createdAt])
+}
+
+model Staff {
+  id             String       @id @default(uuid())
+  organizationId String
+  clerkUserId    String?      @unique
+  name           String
+  email          String
+  role           StaffRole    @default(STAFF)
+  isActive       Boolean      @default(true)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  counters       Counter[]    @relation("StaffCounters")
+  tokenEvents    TokenEvent[] @relation("StaffTokenEvents")
+
+  @@unique([organizationId, email])
+  @@index([organizationId])
+  @@index([organizationId, isActive])
+  @@index([email])
   @@index([role])
   @@index([isActive])
 }
 
 model Service {
-  id                      String    @id @default(uuid())
+  id                      String       @id @default(uuid())
+  organizationId          String
   name                    String
   description             String?
   estimatedServiceMinutes Int
-  isActive                Boolean   @default(true)
-  createdAt               DateTime  @default(now()) @db.Timestamptz(3)
-  updatedAt               DateTime  @updatedAt @db.Timestamptz(3)
+  isActive                Boolean      @default(true)
+  createdAt               DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime     @updatedAt @db.Timestamptz(3)
+  organization            Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   counters                Counter[]
   tokens                  Token[]
 
+  @@index([organizationId])
+  @@index([organizationId, isActive])
   @@index([isActive])
 }
 
 model Counter {
-  id                    String   @id @default(uuid())
+  id                    String                 @id @default(uuid())
+  organizationId        String
   name                  String
-  counterNumber         Int      @unique
+  counterNumber         Int
   serviceId             String
   assignedStaffId       String?
   averageServiceMinutes Int
-  isActive              Boolean  @default(true)
-  createdAt             DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt             DateTime @updatedAt @db.Timestamptz(3)
+  isActive              Boolean                @default(true)
+  createdAt             DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime               @updatedAt @db.Timestamptz(3)
+  organization          Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   service               Service                @relation(fields: [serviceId], references: [id], onDelete: Restrict)
   assignedStaff         Staff?                 @relation("StaffCounters", fields: [assignedStaffId], references: [id], onDelete: SetNull)
   tokens                Token[]
   dailySequences        DailyCounterSequence[]
 
+  @@unique([organizationId, counterNumber])
+  @@index([organizationId])
+  @@index([organizationId, isActive])
   @@index([serviceId])
   @@index([assignedStaffId])
   @@index([isActive])
 }
 
 model Token {
-  id            String       @id @default(uuid())
-  tokenNumber   Int
-  displayToken  String
-  customerName  String
-  customerPhone String
-  queueDate     DateTime     @db.Date
-  status        TokenStatus  @default(WAITING)
-  serviceId     String
-  counterId     String
-  calledAt      DateTime?    @db.Timestamptz(3)
-  completedAt   DateTime?    @db.Timestamptz(3)
-  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
-  updatedAt     DateTime     @updatedAt @db.Timestamptz(3)
-  service       Service      @relation(fields: [serviceId], references: [id], onDelete: Restrict)
-  counter       Counter      @relation(fields: [counterId], references: [id], onDelete: Restrict)
-  events        TokenEvent[]
+  id             String       @id @default(uuid())
+  organizationId String
+  tokenNumber    Int
+  displayToken   String
+  customerName   String
+  customerPhone  String
+  queueDate      DateTime     @db.Date
+  status         TokenStatus  @default(WAITING)
+  serviceId      String
+  counterId      String
+  calledAt       DateTime?    @db.Timestamptz(3)
+  completedAt    DateTime?    @db.Timestamptz(3)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  service        Service      @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  counter        Counter      @relation(fields: [counterId], references: [id], onDelete: Restrict)
+  events         TokenEvent[]
 
   @@unique([counterId, queueDate, tokenNumber])
+  @@index([organizationId])
+  @@index([organizationId, status])
+  @@index([organizationId, createdAt])
+  @@index([organizationId, queueDate, status])
   @@index([status])
   @@index([serviceId])
   @@index([counterId])

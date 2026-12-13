@@ -8,6 +8,7 @@ const client_1 = require("@prisma/client");
 const database_js_1 = require("../config/database.js");
 const AppError_js_1 = require("../utils/AppError.js");
 const queueDate_js_1 = require("../utils/queueDate.js");
+const organization_service_js_1 = require("./organization.service.js");
 const token_service_js_1 = require("./token.service.js");
 const QUEUE_TOKEN_SELECT = {
     id: true,
@@ -19,6 +20,9 @@ const QUEUE_TOKEN_SELECT = {
     createdAt: true,
 };
 function assertCounterAuthorization(actor, counter) {
+    if (counter.organizationId !== actor.organizationId) {
+        throw new AppError_js_1.AppError("Access denied for this organization resource", 403, "ORGANIZATION_ACCESS_DENIED");
+    }
     if (actor.role !== "ADMIN" && counter.assignedStaffId !== actor.id) {
         throw new AppError_js_1.AppError("You are not authorized to operate this counter", 403, "COUNTER_ACCESS_DENIED");
     }
@@ -34,7 +38,7 @@ async function callNextToken(counterId, actor, options) {
         return await prisma.$transaction(async (tx) => {
             // Lock the counter row first to serialize concurrent Call Next requests per counter.
             const lockedCounters = await tx.$queryRaw `
-          SELECT "id", "name", "counterNumber", "serviceId", "assignedStaffId", "averageServiceMinutes", "isActive"
+          SELECT "id", "organizationId", "name", "counterNumber", "serviceId", "assignedStaffId", "averageServiceMinutes", "isActive"
           FROM "Counter"
           WHERE "id" = ${counterId}
           FOR UPDATE
@@ -46,6 +50,7 @@ async function callNextToken(counterId, actor, options) {
             assertCounterAuthorization(actor, counter);
             const existingCalled = await tx.token.findFirst({
                 where: {
+                    organizationId: actor.organizationId,
                     counterId,
                     queueDate,
                     status: "CALLED",
@@ -58,7 +63,8 @@ async function callNextToken(counterId, actor, options) {
             const waitingCandidates = await tx.$queryRaw `
           SELECT "id"
           FROM "Token"
-          WHERE "counterId" = ${counterId}
+          WHERE "organizationId" = ${actor.organizationId}
+            AND "counterId" = ${counterId}
             AND "queueDate" = ${queueDateStr}::date
             AND "status" = 'WAITING'
           ORDER BY "createdAt" ASC, "tokenNumber" ASC
@@ -73,6 +79,7 @@ async function callNextToken(counterId, actor, options) {
             const updated = await tx.token.updateMany({
                 where: {
                     id: candidate.id,
+                    organizationId: actor.organizationId,
                     status: "WAITING",
                 },
                 data: {
@@ -112,7 +119,7 @@ async function completeToken(tokenId, actor) {
     const prisma = (0, database_js_1.getPrismaClient)();
     return prisma.$transaction(async (tx) => {
         const lockedTokens = await tx.$queryRaw `
-        SELECT "id", "status", "counterId"
+        SELECT "id", "organizationId", "status", "counterId"
         FROM "Token"
         WHERE "id" = ${tokenId}
         FOR UPDATE
@@ -121,9 +128,12 @@ async function completeToken(tokenId, actor) {
         if (!existing) {
             throw new AppError_js_1.AppError("Token not found", 404, "TOKEN_NOT_FOUND");
         }
+        if (existing.organizationId !== actor.organizationId) {
+            throw new AppError_js_1.AppError("Access denied for this organization resource", 403, "ORGANIZATION_ACCESS_DENIED");
+        }
         const counter = await tx.counter.findUnique({
             where: { id: existing.counterId },
-            select: { id: true, assignedStaffId: true, isActive: true },
+            select: { id: true, organizationId: true, assignedStaffId: true, isActive: true },
         });
         if (!counter) {
             throw new AppError_js_1.AppError("Counter not found", 404, "COUNTER_NOT_FOUND");
@@ -136,6 +146,7 @@ async function completeToken(tokenId, actor) {
         const updated = await tx.token.updateMany({
             where: {
                 id: tokenId,
+                organizationId: actor.organizationId,
                 counterId: counter.id,
                 status: "CALLED",
             },
@@ -169,7 +180,7 @@ async function skipToken(tokenId, actor) {
     const prisma = (0, database_js_1.getPrismaClient)();
     return prisma.$transaction(async (tx) => {
         const lockedTokens = await tx.$queryRaw `
-        SELECT "id", "status", "counterId"
+        SELECT "id", "organizationId", "status", "counterId"
         FROM "Token"
         WHERE "id" = ${tokenId}
         FOR UPDATE
@@ -178,9 +189,12 @@ async function skipToken(tokenId, actor) {
         if (!existing) {
             throw new AppError_js_1.AppError("Token not found", 404, "TOKEN_NOT_FOUND");
         }
+        if (existing.organizationId !== actor.organizationId) {
+            throw new AppError_js_1.AppError("Access denied for this organization resource", 403, "ORGANIZATION_ACCESS_DENIED");
+        }
         const counter = await tx.counter.findUnique({
             where: { id: existing.counterId },
-            select: { id: true, assignedStaffId: true, isActive: true },
+            select: { id: true, organizationId: true, assignedStaffId: true, isActive: true },
         });
         if (!counter) {
             throw new AppError_js_1.AppError("Counter not found", 404, "COUNTER_NOT_FOUND");
@@ -192,6 +206,7 @@ async function skipToken(tokenId, actor) {
         const updated = await tx.token.updateMany({
             where: {
                 id: tokenId,
+                organizationId: actor.organizationId,
                 counterId: counter.id,
                 status: "CALLED",
             },
@@ -222,16 +237,30 @@ async function skipToken(tokenId, actor) {
 }
 async function getCounterQueue(counterId, options) {
     const prisma = (0, database_js_1.getPrismaClient)();
+    const org = options?.filter ? await (0, organization_service_js_1.resolveActiveOrganization)(options.filter) : null;
     const queueDateStr = options?.queueDateOverride ?? (0, queueDate_js_1.getIndiaQueueDateString)();
     const queueDate = (0, queueDate_js_1.toQueueDateObject)(queueDateStr);
-    const counter = await prisma.counter.findUnique({
-        where: { id: counterId },
+    const counter = await prisma.counter.findFirst({
+        where: {
+            id: counterId,
+            ...(org ? { organizationId: org.id } : {}),
+            organization: { isActive: true },
+        },
         select: {
             id: true,
+            organizationId: true,
             name: true,
             counterNumber: true,
             averageServiceMinutes: true,
             isActive: true,
+            organization: {
+                select: {
+                    id: true,
+                    name: true,
+                    slug: true,
+                    businessType: true,
+                },
+            },
             service: {
                 select: {
                     id: true,
@@ -247,6 +276,7 @@ async function getCounterQueue(counterId, options) {
     const [calledToken, waitingTokens] = await Promise.all([
         prisma.token.findFirst({
             where: {
+                organizationId: counter.organizationId,
                 counterId,
                 queueDate,
                 status: "CALLED",
@@ -255,6 +285,7 @@ async function getCounterQueue(counterId, options) {
         }),
         prisma.token.findMany({
             where: {
+                organizationId: counter.organizationId,
                 counterId,
                 queueDate,
                 status: "WAITING",

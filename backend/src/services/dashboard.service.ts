@@ -10,7 +10,10 @@ import type {
   RecentTokensQuery,
 } from "../validators/dashboard.validator.js";
 
-export async function getDashboardOverview(range: DashboardDateRangeQuery) {
+export async function getDashboardOverview(
+  organizationId: string,
+  range: DashboardDateRangeQuery
+) {
   const prisma = getPrismaClient();
   const { startUtc, endExclusiveUtc } = getIndiaDateRangeUtcBounds(range.from, range.to);
 
@@ -18,6 +21,7 @@ export async function getDashboardOverview(range: DashboardDateRangeQuery) {
     prisma.token.groupBy({
       by: ["status"],
       where: {
+        organizationId,
         createdAt: {
           gte: startUtc,
           lt: endExclusiveUtc,
@@ -27,9 +31,9 @@ export async function getDashboardOverview(range: DashboardDateRangeQuery) {
         _all: true,
       },
     }),
-    prisma.service.count({ where: { isActive: true } }),
-    prisma.counter.count({ where: { isActive: true } }),
-    prisma.staff.count({ where: { isActive: true } }),
+    prisma.service.count({ where: { organizationId, isActive: true } }),
+    prisma.counter.count({ where: { organizationId, isActive: true } }),
+    prisma.staff.count({ where: { organizationId, isActive: true } }),
   ]);
 
   const counts = {
@@ -46,6 +50,7 @@ export async function getDashboardOverview(range: DashboardDateRangeQuery) {
   const totalTokens = counts.WAITING + counts.CALLED + counts.COMPLETED + counts.SKIPPED;
 
   return {
+    organizationId,
     dateRange: {
       from: range.from,
       to: range.to,
@@ -61,13 +66,16 @@ export async function getDashboardOverview(range: DashboardDateRangeQuery) {
   };
 }
 
-export async function getDashboardCounters(range: DashboardDateRangeQuery) {
+export async function getDashboardCounters(
+  organizationId: string,
+  range: DashboardDateRangeQuery
+) {
   const prisma = getPrismaClient();
   const { startUtc, endExclusiveUtc } = getIndiaDateRangeUtcBounds(range.from, range.to);
   const todayQueueDate = toQueueDateObject(getIndiaQueueDateString());
 
   const activeCounters = await prisma.counter.findMany({
-    where: { isActive: true },
+    where: { organizationId, isActive: true },
     orderBy: { counterNumber: "asc" },
     select: {
       id: true,
@@ -85,6 +93,7 @@ export async function getDashboardCounters(range: DashboardDateRangeQuery) {
 
   if (activeCounters.length === 0) {
     return {
+      organizationId,
       dateRange: {
         from: range.from,
         to: range.to,
@@ -99,6 +108,7 @@ export async function getDashboardCounters(range: DashboardDateRangeQuery) {
     prisma.token.groupBy({
       by: ["counterId", "status"],
       where: {
+        organizationId,
         counterId: { in: counterIds },
         createdAt: {
           gte: startUtc,
@@ -111,6 +121,7 @@ export async function getDashboardCounters(range: DashboardDateRangeQuery) {
     }),
     prisma.token.findMany({
       where: {
+        organizationId,
         counterId: { in: counterIds },
         queueDate: todayQueueDate,
         status: "CALLED",
@@ -179,6 +190,7 @@ export async function getDashboardCounters(range: DashboardDateRangeQuery) {
   });
 
   return {
+    organizationId,
     dateRange: {
       from: range.from,
       to: range.to,
@@ -187,10 +199,11 @@ export async function getDashboardCounters(range: DashboardDateRangeQuery) {
   };
 }
 
-export async function getRecentTokens(query: RecentTokensQuery) {
+export async function getRecentTokens(organizationId: string, query: RecentTokensQuery) {
   const prisma = getPrismaClient();
 
   const where: Prisma.TokenWhereInput = {
+    organizationId,
     ...(query.status ? { status: query.status } : {}),
     ...(query.counterId ? { counterId: query.counterId } : {}),
     ...(query.serviceId ? { serviceId: query.serviceId } : {}),

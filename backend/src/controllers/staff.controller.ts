@@ -19,12 +19,15 @@ export function getMyStaffProfileController(
 }
 
 export async function listStaffController(
-  _req: Request,
+  req: Request,
   res: Response,
   next: NextFunction
 ): Promise<void> {
   try {
-    const staff = await staffService.listStaff();
+    if (!req.staff) {
+      throw new AppError("Staff authentication required", 403, "STAFF_NOT_REGISTERED");
+    }
+    const staff = await staffService.listStaff(req.staff.organizationId);
     res.status(200).json({ success: true, data: staff });
   } catch (err) {
     next(err);
@@ -37,7 +40,10 @@ export async function createStaffController(
   next: NextFunction
 ): Promise<void> {
   try {
-    const staff = await staffService.createStaff(req.body);
+    if (!req.staff) {
+      throw new AppError("Staff authentication required", 403, "STAFF_NOT_REGISTERED");
+    }
+    const staff = await staffService.createStaff(req.staff.organizationId, req.body);
     res.status(201).json({ success: true, data: staff });
   } catch (err) {
     next(err);
@@ -53,7 +59,12 @@ export async function updateStaffController(
     if (!req.staff) {
       throw new AppError("Staff authentication required", 403, "STAFF_NOT_REGISTERED");
     }
-    const staff = await staffService.updateStaff(req.params.id, req.body, req.staff.id);
+    const staff = await staffService.updateStaff(
+      req.params.id,
+      req.staff.organizationId,
+      req.body,
+      req.staff.id
+    );
     res.status(200).json({ success: true, data: staff });
   } catch (err) {
     next(err);

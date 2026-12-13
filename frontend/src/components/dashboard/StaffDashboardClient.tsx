@@ -17,6 +17,7 @@ import {
   Ticket,
   Users,
 } from "lucide-react";
+import OrganizationSetupPanel from "@/components/dashboard/OrganizationSetupPanel";
 import StaffShell, { type StaffSection } from "@/components/layout/StaffShell";
 import { StatTile, StateNotice, StatusBadge, SurfaceCard } from "@/components/ui/QueuePrimitives";
 import { ApiError } from "@/lib/api";
@@ -288,13 +289,12 @@ function StaffDashboardView({
                   )}
                 </div>
                 <h1 className="mt-1.5 text-xl font-semibold text-white sm:text-2xl">
-                  {overview
-                    ? `Live Operations · ${overview.dateRange.from}`
-                    : "QueueFlow Staff Operations"}
+                  {staffProfile?.organization?.name ??
+                    (overview ? `Live Operations · ${overview.dateRange.from}` : "QueueFlow Staff Operations")}
                 </h1>
                 <p className="mt-1 text-xs text-white/60 sm:text-sm">
                   {staffProfile
-                    ? `Signed in as ${staffProfile.name}${staffProfile.email ? ` (${staffProfile.email})` : ""}`
+                    ? `${staffProfile.organization ? `${staffProfile.organization.businessTypeLabel} · ` : ""}Signed in as ${staffProfile.name}${staffProfile.email ? ` (${staffProfile.email})` : ""}`
                     : "Manage live counter queues, call next tokens, and monitor daily throughput."}
                 </p>
               </div>
@@ -310,7 +310,11 @@ function StaffDashboardView({
                   {isLoading ? "Refreshing..." : "Refresh"}
                 </button>
                 <Link
-                  href="/book"
+                  href={
+                    staffProfile?.organization?.slug
+                      ? `/book?org=${encodeURIComponent(staffProfile.organization.slug)}`
+                      : "/book"
+                  }
                   className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-semibold text-[#050505] transition hover:bg-white/90"
                 >
                   Customer Booking <ArrowRight size={13} />
@@ -362,45 +366,55 @@ function StaffDashboardView({
               message="Fetching staff profile, queue overview, active counters, and recent tokens..."
             />
           ) : loadError ? (
-            <StateNotice
-              kind="error"
-              title={
-                loadError.status === 403
-                  ? "Staff authorization required"
-                  : loadError.status === 401
-                    ? "Authentication required"
-                    : "Failed to load staff dashboard"
-              }
-              message={loadError.message}
-              action={
-                <div className="flex flex-wrap gap-2">
-                  {isAccessDenied && HAS_CLERK_KEY ? (
-                    <SignOutButton redirectUrl="/sign-in">
-                      <button
-                        type="button"
+            <div className="space-y-4">
+              <StateNotice
+                kind="error"
+                title={
+                  loadError.status === 403
+                    ? "Organization membership required"
+                    : loadError.status === 401
+                      ? "Authentication required"
+                      : "Failed to load staff dashboard"
+                }
+                message={loadError.message}
+                action={
+                  <div className="flex flex-wrap gap-2">
+                    {loadError.code === "STAFF_NOT_REGISTERED" && (
+                      <Link
+                        href="/register-organization"
                         className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-semibold text-[#050505] hover:bg-white/90"
                       >
-                        <LogOut size={13} /> Switch Account
-                      </button>
-                    </SignOutButton>
-                  ) : isAccessDenied ? (
-                    <Link
-                      href="/sign-in"
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-semibold text-[#050505] hover:bg-white/90"
+                        Register Your Organization <ArrowRight size={13} />
+                      </Link>
+                    )}
+                    {isAccessDenied && HAS_CLERK_KEY ? (
+                      <SignOutButton redirectUrl="/sign-in">
+                        <button
+                          type="button"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/[0.06] px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/10"
+                        >
+                          <LogOut size={13} /> Switch Account
+                        </button>
+                      </SignOutButton>
+                    ) : isAccessDenied ? (
+                      <Link
+                        href="/sign-in"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-semibold text-[#050505] hover:bg-white/90"
+                      >
+                        <LogIn size={13} /> Sign In
+                      </Link>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={triggerReload}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300/35 bg-rose-400/15 px-3.5 py-2 text-xs font-semibold text-rose-100 hover:bg-rose-400/25"
                     >
-                      <LogIn size={13} /> Sign In
-                    </Link>
-                  ) : null}
-                  <button
-                    type="button"
-                    onClick={triggerReload}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300/35 bg-rose-400/15 px-3.5 py-2 text-xs font-semibold text-rose-100 hover:bg-rose-400/25"
-                  >
-                    <RefreshCw size={13} /> Retry
-                  </button>
-                </div>
-              }
-            />
+                      <RefreshCw size={13} /> Retry
+                    </button>
+                  </div>
+                }
+              />
+            </div>
           ) : (
             <>
               {section === "overview" && overview && (
@@ -519,6 +533,17 @@ function StaffDashboardView({
                   />
                 </SurfaceCard>
               )}
+
+              {section === "setup" &&
+                staffProfile?.role === "ADMIN" &&
+                staffProfile.organizationId && (
+                  <OrganizationSetupPanel
+                    organizationId={staffProfile.organizationId}
+                    actorStaffId={staffProfile.id}
+                    getToken={getToken}
+                    onOrganizationUpdated={triggerReload}
+                  />
+                )}
             </>
           )}
         </>

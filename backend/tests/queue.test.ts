@@ -127,6 +127,7 @@ describe("QueueFlow Milestone 4: Queue Engine", () => {
   let testServer: Server;
   let testBaseUrl: string;
 
+  let organizationId: string;
   let serviceId: string;
   let counter1Id: string;
   let counter2Id: string;
@@ -154,9 +155,22 @@ describe("QueueFlow Milestone 4: Queue Engine", () => {
     const baseNum = 70000 + (suffix % 9000);
     const staffClerkUserId = `clerk_queue_staff_${suffix}`;
 
+    const org = await prisma.organization.create({
+      data: {
+        name: `Queue Org ${suffix}`,
+        slug: `queue-org-${suffix}`,
+        businessType: "CLINIC",
+        ownerName: "Queue Admin",
+        businessEmail: `queue-org-${suffix}@queueflow.test`,
+        contactPhone: "+919800000003",
+      },
+    });
+    organizationId = org.id;
+
     const [staff, adminStaff, service] = await Promise.all([
       prisma.staff.create({
         data: {
+          organizationId,
           clerkUserId: staffClerkUserId,
           name: "Queue Engine Staff",
           email: `queue-staff-${suffix}@queueflow.test`,
@@ -166,6 +180,7 @@ describe("QueueFlow Milestone 4: Queue Engine", () => {
       }),
       prisma.staff.create({
         data: {
+          organizationId,
           clerkUserId: `clerk_queue_admin_${suffix}`,
           name: "Queue Engine Admin",
           email: `queue-admin-${suffix}@queueflow.test`,
@@ -175,6 +190,7 @@ describe("QueueFlow Milestone 4: Queue Engine", () => {
       }),
       prisma.service.create({
         data: {
+          organizationId,
           name: `Queue Engine Service ${suffix}`,
           estimatedServiceMinutes: 10,
           isActive: true,
@@ -182,22 +198,34 @@ describe("QueueFlow Milestone 4: Queue Engine", () => {
       }),
     ]);
 
+    const orgInfo = {
+      id: org.id,
+      name: org.name,
+      slug: org.slug,
+      businessType: org.businessType,
+      isActive: org.isActive,
+    };
+
     staffId = staff.id;
     staffActor = {
       id: staff.id,
+      organizationId: staff.organizationId,
       clerkUserId: staff.clerkUserId,
       name: staff.name,
       email: staff.email,
       role: staff.role,
       isActive: staff.isActive,
+      organization: orgInfo,
     };
     adminActor = {
       id: adminStaff.id,
+      organizationId: adminStaff.organizationId,
       clerkUserId: adminStaff.clerkUserId,
       name: adminStaff.name,
       email: adminStaff.email,
       role: adminStaff.role,
       isActive: adminStaff.isActive,
+      organization: orgInfo,
     };
     serviceId = service.id;
     createdStaffIds.push(staff.id, adminStaff.id);
@@ -206,6 +234,7 @@ describe("QueueFlow Milestone 4: Queue Engine", () => {
     const [c1, c2] = await Promise.all([
       prisma.counter.create({
         data: {
+          organizationId,
           name: "Queue Counter 1",
           counterNumber: baseNum + 1,
           serviceId,
@@ -216,6 +245,7 @@ describe("QueueFlow Milestone 4: Queue Engine", () => {
       }),
       prisma.counter.create({
         data: {
+          organizationId,
           name: "Queue Counter 2",
           counterNumber: baseNum + 2,
           serviceId,
@@ -245,6 +275,9 @@ describe("QueueFlow Milestone 4: Queue Engine", () => {
     }
     if (createdStaffIds.length > 0) {
       await prisma.staff.deleteMany({ where: { id: { in: createdStaffIds } } });
+    }
+    if (organizationId) {
+      await prisma.organization.deleteMany({ where: { id: organizationId } });
     }
 
     await new Promise<void>((resolve) => realServer.close(() => resolve()));

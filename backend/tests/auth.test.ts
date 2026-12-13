@@ -43,6 +43,7 @@ describe("QueueFlow Milestone 6: Clerk Auth, RBAC & Counter Authorization", () =
   let currentClerkUserId: string | null = null;
   let clerkConfiguredFlag = true;
 
+  let organizationId: string;
   let adminClerkId: string;
   let staffAClerkId: string;
   let staffBClerkId: string;
@@ -73,6 +74,18 @@ describe("QueueFlow Milestone 6: Clerk Auth, RBAC & Counter Authorization", () =
     const suffix = Date.now();
     baseCounterNumber = 50000 + (suffix % 9000);
 
+    const org = await prisma.organization.create({
+      data: {
+        name: `M6 Auth Org ${suffix}`,
+        slug: `m6-auth-org-${suffix}`,
+        businessType: "CLINIC",
+        ownerName: "M6 Admin",
+        businessEmail: `m6-org-${suffix}@queueflow.test`,
+        contactPhone: "+919800000001",
+      },
+    });
+    organizationId = org.id;
+
     adminClerkId = `clerk_m6_admin_${suffix}`;
     staffAClerkId = `clerk_m6_staff_a_${suffix}`;
     staffBClerkId = `clerk_m6_staff_b_${suffix}`;
@@ -82,6 +95,7 @@ describe("QueueFlow Milestone 6: Clerk Auth, RBAC & Counter Authorization", () =
     const [adminStaff, staffA, staffB, inactiveStaff, service] = await Promise.all([
       prisma.staff.create({
         data: {
+          organizationId,
           clerkUserId: adminClerkId,
           name: "M6 Admin",
           email: `m6-admin-${suffix}@queueflow.test`,
@@ -91,6 +105,7 @@ describe("QueueFlow Milestone 6: Clerk Auth, RBAC & Counter Authorization", () =
       }),
       prisma.staff.create({
         data: {
+          organizationId,
           clerkUserId: staffAClerkId,
           name: "M6 Staff A",
           email: `m6-staff-a-${suffix}@queueflow.test`,
@@ -100,6 +115,7 @@ describe("QueueFlow Milestone 6: Clerk Auth, RBAC & Counter Authorization", () =
       }),
       prisma.staff.create({
         data: {
+          organizationId,
           clerkUserId: staffBClerkId,
           name: "M6 Staff B",
           email: `m6-staff-b-${suffix}@queueflow.test`,
@@ -109,6 +125,7 @@ describe("QueueFlow Milestone 6: Clerk Auth, RBAC & Counter Authorization", () =
       }),
       prisma.staff.create({
         data: {
+          organizationId,
           clerkUserId: inactiveStaffClerkId,
           name: "M6 Inactive Staff",
           email: `m6-inactive-${suffix}@queueflow.test`,
@@ -118,6 +135,7 @@ describe("QueueFlow Milestone 6: Clerk Auth, RBAC & Counter Authorization", () =
       }),
       prisma.service.create({
         data: {
+          organizationId,
           name: `M6 Auth Service ${suffix}`,
           estimatedServiceMinutes: 10,
           isActive: true,
@@ -136,6 +154,7 @@ describe("QueueFlow Milestone 6: Clerk Auth, RBAC & Counter Authorization", () =
     const [counterA, counterB, inactiveCounter] = await Promise.all([
       prisma.counter.create({
         data: {
+          organizationId,
           name: "M6 Counter A",
           counterNumber: baseCounterNumber + 1,
           serviceId,
@@ -146,6 +165,7 @@ describe("QueueFlow Milestone 6: Clerk Auth, RBAC & Counter Authorization", () =
       }),
       prisma.counter.create({
         data: {
+          organizationId,
           name: "M6 Counter B",
           counterNumber: baseCounterNumber + 2,
           serviceId,
@@ -156,6 +176,7 @@ describe("QueueFlow Milestone 6: Clerk Auth, RBAC & Counter Authorization", () =
       }),
       prisma.counter.create({
         data: {
+          organizationId,
           name: "M6 Inactive Counter",
           counterNumber: baseCounterNumber + 3,
           serviceId,
@@ -189,6 +210,9 @@ describe("QueueFlow Milestone 6: Clerk Auth, RBAC & Counter Authorization", () =
     }
     if (createdStaffIds.length > 0) {
       await prisma.staff.deleteMany({ where: { id: { in: createdStaffIds } } });
+    }
+    if (organizationId) {
+      await prisma.organization.deleteMany({ where: { id: organizationId } });
     }
 
     await new Promise<void>((resolve) => server.close(() => resolve()));
