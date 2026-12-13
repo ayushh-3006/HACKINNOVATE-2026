@@ -7,6 +7,7 @@ export const tokenIdParamSchema = z.object({
 });
 
 export const createTokenSchema = z.object({
+  organizationId: z.string().trim().uuid("Invalid organization ID").optional(),
   customerName: z
     .string()
     .trim()

@@ -41,9 +41,11 @@ exports.updateServiceController = updateServiceController;
 exports.updateServiceStatusController = updateServiceStatusController;
 const serviceService = __importStar(require("../services/service.service.js"));
 const counterService = __importStar(require("../services/counter.service.js"));
+const AppError_js_1 = require("../utils/AppError.js");
 async function listServicesController(_req, res, next) {
     try {
-        const services = await serviceService.listActiveServices();
+        const query = res.locals.validatedQuery ?? undefined;
+        const services = await serviceService.listActiveServices(query);
         res.status(200).json({ success: true, data: services });
     }
     catch (err) {
@@ -52,7 +54,8 @@ async function listServicesController(_req, res, next) {
 }
 async function getServiceByIdController(req, res, next) {
     try {
-        const service = await serviceService.getServiceById(req.params.id);
+        const query = res.locals.validatedQuery ?? undefined;
+        const service = await serviceService.getServiceById(req.params.id, query);
         res.status(200).json({ success: true, data: service });
     }
     catch (err) {
@@ -61,7 +64,8 @@ async function getServiceByIdController(req, res, next) {
 }
 async function listServiceCountersController(req, res, next) {
     try {
-        const counters = await counterService.listCountersByService(req.params.serviceId);
+        const query = res.locals.validatedQuery ?? undefined;
+        const counters = await counterService.listCountersByService(req.params.serviceId, query);
         res.status(200).json({ success: true, data: counters });
     }
     catch (err) {
@@ -70,7 +74,10 @@ async function listServiceCountersController(req, res, next) {
 }
 async function createServiceController(req, res, next) {
     try {
-        const service = await serviceService.createService(req.body);
+        if (!req.staff) {
+            throw new AppError_js_1.AppError("Staff authentication required", 403, "STAFF_NOT_REGISTERED");
+        }
+        const service = await serviceService.createService(req.staff.organizationId, req.body);
         res.status(201).json({ success: true, data: service });
     }
     catch (err) {
@@ -79,7 +86,10 @@ async function createServiceController(req, res, next) {
 }
 async function updateServiceController(req, res, next) {
     try {
-        const service = await serviceService.updateService(req.params.id, req.body);
+        if (!req.staff) {
+            throw new AppError_js_1.AppError("Staff authentication required", 403, "STAFF_NOT_REGISTERED");
+        }
+        const service = await serviceService.updateService(req.params.id, req.staff.organizationId, req.body);
         res.status(200).json({ success: true, data: service });
     }
     catch (err) {
@@ -88,7 +98,10 @@ async function updateServiceController(req, res, next) {
 }
 async function updateServiceStatusController(req, res, next) {
     try {
-        const service = await serviceService.updateServiceStatus(req.params.id, req.body.isActive);
+        if (!req.staff) {
+            throw new AppError_js_1.AppError("Staff authentication required", 403, "STAFF_NOT_REGISTERED");
+        }
+        const service = await serviceService.updateServiceStatus(req.params.id, req.staff.organizationId, req.body.isActive);
         res.status(200).json({ success: true, data: service });
     }
     catch (err) {

@@ -52,7 +52,8 @@ async function createTokenController(req, res, next) {
 }
 async function getTokenByIdController(req, res, next) {
     try {
-        const token = await tokenService.getPublicTokenById(req.params.id);
+        const query = res.locals.validatedQuery ?? undefined;
+        const token = await tokenService.getPublicTokenById(req.params.id, query);
         res.status(200).json({ success: true, data: token });
     }
     catch (err) {
@@ -85,7 +86,10 @@ async function skipTokenController(req, res, next) {
 }
 async function getTokenHistoryController(req, res, next) {
     try {
-        const history = await tokenService.getTokenHistory(req.params.id);
+        if (!req.staff) {
+            throw new AppError_js_1.AppError("Staff authentication required", 403, "STAFF_NOT_REGISTERED");
+        }
+        const history = await tokenService.getTokenHistory(req.params.id, req.staff.organizationId);
         res.status(200).json({ success: true, data: history });
     }
     catch (err) {

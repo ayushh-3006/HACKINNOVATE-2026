@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import * as queueService from "../services/queue.service.js";
 import { AppError } from "../utils/AppError.js";
+import type { OrganizationFilterQuery } from "../validators/service.validator.js";
 
 export async function callNextTokenController(
   req: Request<{ counterId: string }>,
@@ -24,7 +25,8 @@ export async function getCounterQueueController(
   next: NextFunction
 ): Promise<void> {
   try {
-    const queue = await queueService.getCounterQueue(req.params.counterId);
+    const filter = (res.locals.validatedQuery as OrganizationFilterQuery | undefined) ?? undefined;
+    const queue = await queueService.getCounterQueue(req.params.counterId, { filter });
     res.status(200).json({ success: true, data: queue });
   } catch (err) {
     next(err);

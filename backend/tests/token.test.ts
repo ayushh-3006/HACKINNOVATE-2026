@@ -51,6 +51,7 @@ describe("QueueFlow Milestone 3: Digital Token Generation", () => {
   let server: Server;
   let baseUrl: string;
 
+  let organizationId: string;
   let activeService1Id: string;
   let activeService2Id: string;
   let inactiveServiceId: string;
@@ -74,9 +75,22 @@ describe("QueueFlow Milestone 3: Digital Token Generation", () => {
     counter1Number = baseCounterNum + 1;
     counter2Number = baseCounterNum + 2;
 
+    const org = await prisma.organization.create({
+      data: {
+        name: `Token Org ${suffix}`,
+        slug: `token-org-${suffix}`,
+        businessType: "CLINIC",
+        ownerName: "Token Admin",
+        businessEmail: `token-org-${suffix}@queueflow.test`,
+        contactPhone: "+919800000005",
+      },
+    });
+    organizationId = org.id;
+
     const [s1, s2, sInactive] = await Promise.all([
       prisma.service.create({
         data: {
+          organizationId,
           name: `Token Test Service A ${suffix}`,
           estimatedServiceMinutes: 10,
           isActive: true,
@@ -84,6 +98,7 @@ describe("QueueFlow Milestone 3: Digital Token Generation", () => {
       }),
       prisma.service.create({
         data: {
+          organizationId,
           name: `Token Test Service B ${suffix}`,
           estimatedServiceMinutes: 15,
           isActive: true,
@@ -91,6 +106,7 @@ describe("QueueFlow Milestone 3: Digital Token Generation", () => {
       }),
       prisma.service.create({
         data: {
+          organizationId,
           name: `Token Test Inactive Service ${suffix}`,
           estimatedServiceMinutes: 10,
           isActive: false,
@@ -106,6 +122,7 @@ describe("QueueFlow Milestone 3: Digital Token Generation", () => {
     const [c1, c2, cSvc2, cInactive] = await Promise.all([
       prisma.counter.create({
         data: {
+          organizationId,
           name: "Token Counter 1",
           counterNumber: counter1Number,
           serviceId: activeService1Id,
@@ -115,6 +132,7 @@ describe("QueueFlow Milestone 3: Digital Token Generation", () => {
       }),
       prisma.counter.create({
         data: {
+          organizationId,
           name: "Token Counter 2",
           counterNumber: counter2Number,
           serviceId: activeService1Id,
@@ -124,6 +142,7 @@ describe("QueueFlow Milestone 3: Digital Token Generation", () => {
       }),
       prisma.counter.create({
         data: {
+          organizationId,
           name: "Token Counter Svc 2",
           counterNumber: baseCounterNum + 3,
           serviceId: activeService2Id,
@@ -133,6 +152,7 @@ describe("QueueFlow Milestone 3: Digital Token Generation", () => {
       }),
       prisma.counter.create({
         data: {
+          organizationId,
           name: "Token Inactive Counter",
           counterNumber: baseCounterNum + 4,
           serviceId: activeService1Id,
@@ -161,6 +181,9 @@ describe("QueueFlow Milestone 3: Digital Token Generation", () => {
     }
     if (createdServiceIds.length > 0) {
       await prisma.service.deleteMany({ where: { id: { in: createdServiceIds } } });
+    }
+    if (organizationId) {
+      await prisma.organization.deleteMany({ where: { id: organizationId } });
     }
 
     await new Promise<void>((resolve) => server.close(() => resolve()));

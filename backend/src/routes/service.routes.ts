@@ -12,6 +12,7 @@ import { validateRequest } from "../middleware/validate.js";
 import { serviceIdForCountersParamSchema } from "../validators/counter.validator.js";
 import {
   createServiceSchema,
+  organizationFilterQuerySchema,
   serviceIdParamSchema,
   updateServiceSchema,
   updateServiceStatusSchema,
@@ -19,15 +20,22 @@ import {
 
 const serviceRouter = Router();
 
-serviceRouter.get("/", listServicesController);
+serviceRouter.get(
+  "/",
+  validateRequest({ query: organizationFilterQuerySchema }),
+  listServicesController
+);
 serviceRouter.get(
   "/:serviceId/counters",
-  validateRequest({ params: serviceIdForCountersParamSchema }),
+  validateRequest({
+    params: serviceIdForCountersParamSchema,
+    query: organizationFilterQuerySchema,
+  }),
   listServiceCountersController
 );
 serviceRouter.get(
   "/:id",
-  validateRequest({ params: serviceIdParamSchema }),
+  validateRequest({ params: serviceIdParamSchema, query: organizationFilterQuerySchema }),
   getServiceByIdController
 );
 

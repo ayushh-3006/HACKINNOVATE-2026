@@ -1,6 +1,8 @@
 import type { NextFunction, Request, Response } from "express";
 import * as counterService from "../services/counter.service.js";
+import { AppError } from "../utils/AppError.js";
 import type { CreateCounterInput, UpdateCounterInput } from "../validators/counter.validator.js";
+import type { OrganizationFilterQuery } from "../validators/service.validator.js";
 
 export async function listCountersController(
   _req: Request,
@@ -8,7 +10,8 @@ export async function listCountersController(
   next: NextFunction
 ): Promise<void> {
   try {
-    const counters = await counterService.listActiveCounters();
+    const query = (res.locals.validatedQuery as OrganizationFilterQuery | undefined) ?? undefined;
+    const counters = await counterService.listActiveCounters(query);
     res.status(200).json({ success: true, data: counters });
   } catch (err) {
     next(err);
@@ -21,7 +24,8 @@ export async function getCounterByIdController(
   next: NextFunction
 ): Promise<void> {
   try {
-    const counter = await counterService.getCounterById(req.params.id);
+    const query = (res.locals.validatedQuery as OrganizationFilterQuery | undefined) ?? undefined;
+    const counter = await counterService.getCounterById(req.params.id, query);
     res.status(200).json({ success: true, data: counter });
   } catch (err) {
     next(err);
@@ -34,7 +38,10 @@ export async function createCounterController(
   next: NextFunction
 ): Promise<void> {
   try {
-    const counter = await counterService.createCounter(req.body);
+    if (!req.staff) {
+      throw new AppError("Staff authentication required", 403, "STAFF_NOT_REGISTERED");
+    }
+    const counter = await counterService.createCounter(req.staff.organizationId, req.body);
     res.status(201).json({ success: true, data: counter });
   } catch (err) {
     next(err);
@@ -47,7 +54,14 @@ export async function updateCounterController(
   next: NextFunction
 ): Promise<void> {
   try {
-    const counter = await counterService.updateCounter(req.params.id, req.body);
+    if (!req.staff) {
+      throw new AppError("Staff authentication required", 403, "STAFF_NOT_REGISTERED");
+    }
+    const counter = await counterService.updateCounter(
+      req.params.id,
+      req.staff.organizationId,
+      req.body
+    );
     res.status(200).json({ success: true, data: counter });
   } catch (err) {
     next(err);
@@ -60,7 +74,14 @@ export async function updateCounterStatusController(
   next: NextFunction
 ): Promise<void> {
   try {
-    const counter = await counterService.updateCounterStatus(req.params.id, req.body.isActive);
+    if (!req.staff) {
+      throw new AppError("Staff authentication required", 403, "STAFF_NOT_REGISTERED");
+    }
+    const counter = await counterService.updateCounterStatus(
+      req.params.id,
+      req.staff.organizationId,
+      req.body.isActive
+    );
     res.status(200).json({ success: true, data: counter });
   } catch (err) {
     next(err);
@@ -73,8 +94,12 @@ export async function assignCounterStaffController(
   next: NextFunction
 ): Promise<void> {
   try {
+    if (!req.staff) {
+      throw new AppError("Staff authentication required", 403, "STAFF_NOT_REGISTERED");
+    }
     const counter = await counterService.assignCounterStaff(
       req.params.id,
+      req.staff.organizationId,
       req.body.assignedStaffId
     );
     res.status(200).json({ success: true, data: counter });

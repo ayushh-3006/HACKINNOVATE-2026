@@ -7,10 +7,13 @@ import {
   getIndiaQueueDateString,
   toQueueDateObject,
 } from "../utils/queueDate.js";
+import type { OrganizationFilterQuery } from "../validators/service.validator.js";
 import type { CreateTokenInput } from "../validators/token.validator.js";
+import { resolveActiveOrganization } from "./organization.service.js";
 
 export const PUBLIC_TOKEN_SELECT = {
   id: true,
+  organizationId: true,
   tokenNumber: true,
   displayToken: true,
   customerName: true,
@@ -19,6 +22,14 @@ export const PUBLIC_TOKEN_SELECT = {
   calledAt: true,
   completedAt: true,
   createdAt: true,
+  organization: {
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      businessType: true,
+    },
+  },
   service: {
     select: {
       id: true,
@@ -52,15 +63,26 @@ export async function bookToken(input: CreateTokenInput, options?: BookTokenOpti
           where: { id: input.serviceId },
           select: {
             id: true,
+            organizationId: true,
             name: true,
             estimatedServiceMinutes: true,
             isActive: true,
+            organization: {
+              select: {
+                id: true,
+                name: true,
+                slug: true,
+                businessType: true,
+                isActive: true,
+              },
+            },
           },
         }),
         tx.counter.findUnique({
           where: { id: input.counterId },
           select: {
             id: true,
+            organizationId: true,
             name: true,
             counterNumber: true,
             serviceId: true,
@@ -73,6 +95,13 @@ export async function bookToken(input: CreateTokenInput, options?: BookTokenOpti
       if (!service) {
         throw new AppError("Service not found", 404, "SERVICE_NOT_FOUND");
       }
+      if (!service.organization.isActive) {
+        throw new AppError(
+          "Selected organization is currently inactive",
+          400,
+          "ORGANIZATION_INACTIVE"
+        );
+      }
       if (!service.isActive) {
         throw new AppError("Selected service is currently inactive", 400, "SERVICE_INACTIVE");
       }
@@ -82,6 +111,22 @@ export async function bookToken(input: CreateTokenInput, options?: BookTokenOpti
       }
       if (!counter.isActive) {
         throw new AppError("Selected counter is currently inactive", 400, "COUNTER_INACTIVE");
+      }
+
+      if (input.organizationId && service.organizationId !== input.organizationId) {
+        throw new AppError(
+          "Selected service does not belong to the selected organization",
+          400,
+          "SERVICE_ORGANIZATION_MISMATCH"
+        );
+      }
+
+      if (counter.organizationId !== service.organizationId) {
+        throw new AppError(
+          "Selected counter does not belong to the service organization",
+          400,
+          "COUNTER_ORGANIZATION_MISMATCH"
+        );
       }
 
       if (counter.serviceId !== service.id) {
@@ -111,6 +156,7 @@ export async function bookToken(input: CreateTokenInput, options?: BookTokenOpti
 
       const createdToken = await tx.token.create({
         data: {
+          organizationId: service.organizationId,
           tokenNumber,
           displayToken,
           customerName: input.customerName,
@@ -124,6 +170,7 @@ export async function bookToken(input: CreateTokenInput, options?: BookTokenOpti
         },
         select: {
           id: true,
+          organizationId: true,
           tokenNumber: true,
           displayToken: true,
           customerName: true,
@@ -144,11 +191,18 @@ export async function bookToken(input: CreateTokenInput, options?: BookTokenOpti
 
       return {
         id: createdToken.id,
+        organizationId: createdToken.organizationId,
         tokenNumber: createdToken.tokenNumber,
         displayToken: createdToken.displayToken,
         customerName: createdToken.customerName,
         status: createdToken.status,
         queueDate: formatQueueDate(createdToken.queueDate),
+        organization: {
+          id: service.organization.id,
+          name: service.organization.name,
+          slug: service.organization.slug,
+          businessType: service.organization.businessType,
+        },
         service: {
           id: service.id,
           name: service.name,
@@ -173,10 +227,16 @@ export async function bookToken(input: CreateTokenInput, options?: BookTokenOpti
  * max(0, ceil(averageServiceMinutes - elapsedMinutes)); otherwise 0.
  * Total wait = remainingCurrentMinutes + (waitingTokensAhead * averageServiceMinutes).
  */
-export async function getPublicTokenById(id: string) {
+export async function getPublicTokenById(id: string, filter?: OrganizationFilterQuery) {
   const prisma = getPrismaClient();
-  const token = await prisma.token.findUnique({
-    where: { id },
+  const org = filter ? await resolveActiveOrganization(filter) : null;
+
+  const token = await prisma.token.findFirst({
+    where: {
+      id,
+      ...(org ? { organizationId: org.id } : {}),
+      organization: { isActive: true },
+    },
     select: PUBLIC_TOKEN_SELECT,
   });
 
@@ -194,6 +254,7 @@ export async function getPublicTokenById(id: string) {
     const [aheadCount, calledToken] = await Promise.all([
       prisma.token.count({
         where: {
+          organizationId: token.organizationId,
           counterId: token.counter.id,
           queueDate: token.queueDate,
           status: "WAITING",
@@ -208,6 +269,7 @@ export async function getPublicTokenById(id: string) {
       }),
       prisma.token.findFirst({
         where: {
+          organizationId: token.organizationId,
           counterId: token.counter.id,
           queueDate: token.queueDate,
           status: "CALLED",
@@ -243,13 +305,14 @@ export async function getPublicTokenById(id: string) {
   };
 }
 
-export async function getTokenHistory(tokenId: string) {
+export async function getTokenHistory(tokenId: string, organizationId: string) {
   const prisma = getPrismaClient();
 
   const token = await prisma.token.findUnique({
     where: { id: tokenId },
     select: {
       id: true,
+      organizationId: true,
       displayToken: true,
       customerName: true,
       status: true,
@@ -259,6 +322,14 @@ export async function getTokenHistory(tokenId: string) {
 
   if (!token) {
     throw new AppError("Token not found", 404, "TOKEN_NOT_FOUND");
+  }
+
+  if (token.organizationId !== organizationId) {
+    throw new AppError(
+      "Access denied for this organization resource",
+      403,
+      "ORGANIZATION_ACCESS_DENIED"
+    );
   }
 
   const events = await prisma.tokenEvent.findMany({
@@ -277,7 +348,10 @@ export async function getTokenHistory(tokenId: string) {
 
   return {
     token: {
-      ...token,
+      id: token.id,
+      displayToken: token.displayToken,
+      customerName: token.customerName,
+      status: token.status,
       queueDate: formatQueueDate(token.queueDate),
     },
     history: events.map((event) => ({

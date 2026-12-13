@@ -115,9 +115,29 @@ async function requestJson<T = unknown>(
   return { status: res.status, body };
 }
 
-function buildAuthenticatedTestApp() {
+function buildAuthenticatedTestApp(getActor: () => { id: string; organizationId: string }) {
   const testApp = express();
   testApp.use(express.json());
+  testApp.use((req, _res, next) => {
+    const actor = getActor();
+    req.staff = {
+      id: actor.id,
+      organizationId: actor.organizationId,
+      clerkUserId: "test_clerk_dash",
+      name: "Dashboard Staff Member",
+      email: "dash@queueflow.test",
+      role: "STAFF",
+      isActive: true,
+      organization: {
+        id: actor.organizationId,
+        name: "Dashboard Test Org",
+        slug: "dash-test-org",
+        businessType: "CLINIC",
+        isActive: true,
+      },
+    };
+    next();
+  });
 
   testApp.get(
     "/api/dashboard/overview",
@@ -157,6 +177,7 @@ describe("QueueFlow Milestone 5: Dashboard & Token History APIs", () => {
   let testServer: Server;
   let testBaseUrl: string;
 
+  let organizationId: string;
   let service1Id: string;
   let service2Id: string;
   let counter1Id: string;
@@ -173,7 +194,7 @@ describe("QueueFlow Milestone 5: Dashboard & Token History APIs", () => {
     }
     realBaseUrl = `http://127.0.0.1:${realAddr.port}`;
 
-    const authedApp = buildAuthenticatedTestApp();
+    const authedApp = buildAuthenticatedTestApp(() => ({ id: staffId, organizationId }));
     testServer = authedApp.listen(0);
     const testAddr = testServer.address();
     if (!testAddr || typeof testAddr === "string") {
@@ -184,9 +205,22 @@ describe("QueueFlow Milestone 5: Dashboard & Token History APIs", () => {
     const suffix = Date.now();
     const baseNum = 60000 + (suffix % 9000);
 
+    const org = await prisma.organization.create({
+      data: {
+        name: `Dash Org ${suffix}`,
+        slug: `dash-org-${suffix}`,
+        businessType: "CLINIC",
+        ownerName: "Dash Admin",
+        businessEmail: `dash-org-${suffix}@queueflow.test`,
+        contactPhone: "+919800000002",
+      },
+    });
+    organizationId = org.id;
+
     const [staff, s1, s2] = await Promise.all([
       prisma.staff.create({
         data: {
+          organizationId,
           clerkUserId: `clerk_dash_staff_${suffix}`,
           name: "Dashboard Staff Member",
           email: `dash-staff-${suffix}@queueflow.test`,
@@ -196,6 +230,7 @@ describe("QueueFlow Milestone 5: Dashboard & Token History APIs", () => {
       }),
       prisma.service.create({
         data: {
+          organizationId,
           name: `Dash Service A ${suffix}`,
           estimatedServiceMinutes: 12,
           isActive: true,
@@ -203,6 +238,7 @@ describe("QueueFlow Milestone 5: Dashboard & Token History APIs", () => {
       }),
       prisma.service.create({
         data: {
+          organizationId,
           name: `Dash Service B ${suffix}`,
           estimatedServiceMinutes: 8,
           isActive: true,
@@ -219,6 +255,7 @@ describe("QueueFlow Milestone 5: Dashboard & Token History APIs", () => {
     const [c1, c2] = await Promise.all([
       prisma.counter.create({
         data: {
+          organizationId,
           name: `Dash Counter 1 ${suffix}`,
           counterNumber: baseNum + 1,
           serviceId: service1Id,
@@ -229,6 +266,7 @@ describe("QueueFlow Milestone 5: Dashboard & Token History APIs", () => {
       }),
       prisma.counter.create({
         data: {
+          organizationId,
           name: `Dash Counter 2 ${suffix}`,
           counterNumber: baseNum + 2,
           serviceId: service2Id,
@@ -251,6 +289,7 @@ describe("QueueFlow Milestone 5: Dashboard & Token History APIs", () => {
 
     const tJune9Excluded = await prisma.token.create({
       data: {
+        organizationId,
         tokenNumber: 1,
         displayToken: `C${baseNum + 1}-001`,
         customerName: "June 9 IST Customer",
@@ -265,6 +304,7 @@ describe("QueueFlow Milestone 5: Dashboard & Token History APIs", () => {
 
     const tJune10Start = await prisma.token.create({
       data: {
+        organizationId,
         tokenNumber: 1,
         displayToken: `C${baseNum + 1}-001`,
         customerName: "June 10 Start IST",
@@ -281,6 +321,7 @@ describe("QueueFlow Milestone 5: Dashboard & Token History APIs", () => {
 
     const tJune10End = await prisma.token.create({
       data: {
+        organizationId,
         tokenNumber: 2,
         displayToken: `C${baseNum + 1}-002`,
         customerName: "June 10 End IST",
@@ -296,6 +337,7 @@ describe("QueueFlow Milestone 5: Dashboard & Token History APIs", () => {
 
     const tJune11Start = await prisma.token.create({
       data: {
+        organizationId,
         tokenNumber: 1,
         displayToken: `C${baseNum + 2}-001`,
         customerName: "June 11 Start IST",
@@ -310,6 +352,7 @@ describe("QueueFlow Milestone 5: Dashboard & Token History APIs", () => {
 
     const tTodayCalled = await prisma.token.create({
       data: {
+        organizationId,
         tokenNumber: 1,
         displayToken: `C${baseNum + 1}-001`,
         customerName: "Today Serving Customer",
@@ -372,6 +415,9 @@ describe("QueueFlow Milestone 5: Dashboard & Token History APIs", () => {
     }
     if (createdStaffIds.length > 0) {
       await prisma.staff.deleteMany({ where: { id: { in: createdStaffIds } } });
+    }
+    if (organizationId) {
+      await prisma.organization.deleteMany({ where: { id: organizationId } });
     }
 
     await new Promise<void>((resolve) => realServer.close(() => resolve()));

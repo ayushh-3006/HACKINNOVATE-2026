@@ -37,30 +37,40 @@ exports.getDashboardOverviewController = getDashboardOverviewController;
 exports.getDashboardCountersController = getDashboardCountersController;
 exports.getRecentTokensController = getRecentTokensController;
 const dashboardService = __importStar(require("../services/dashboard.service.js"));
-async function getDashboardOverviewController(_req, res, next) {
+const AppError_js_1 = require("../utils/AppError.js");
+async function getDashboardOverviewController(req, res, next) {
     try {
+        if (!req.staff) {
+            throw new AppError_js_1.AppError("Staff authentication required", 403, "STAFF_NOT_REGISTERED");
+        }
         const query = res.locals.validatedQuery;
-        const overview = await dashboardService.getDashboardOverview(query);
+        const overview = await dashboardService.getDashboardOverview(req.staff.organizationId, query);
         res.status(200).json({ success: true, data: overview });
     }
     catch (err) {
         next(err);
     }
 }
-async function getDashboardCountersController(_req, res, next) {
+async function getDashboardCountersController(req, res, next) {
     try {
+        if (!req.staff) {
+            throw new AppError_js_1.AppError("Staff authentication required", 403, "STAFF_NOT_REGISTERED");
+        }
         const query = res.locals.validatedQuery;
-        const counters = await dashboardService.getDashboardCounters(query);
+        const counters = await dashboardService.getDashboardCounters(req.staff.organizationId, query);
         res.status(200).json({ success: true, data: counters });
     }
     catch (err) {
         next(err);
     }
 }
-async function getRecentTokensController(_req, res, next) {
+async function getRecentTokensController(req, res, next) {
     try {
+        if (!req.staff) {
+            throw new AppError_js_1.AppError("Staff authentication required", 403, "STAFF_NOT_REGISTERED");
+        }
         const query = res.locals.validatedQuery;
-        const recent = await dashboardService.getRecentTokens(query);
+        const recent = await dashboardService.getRecentTokens(req.staff.organizationId, query);
         res.status(200).json({ success: true, data: recent });
     }
     catch (err) {

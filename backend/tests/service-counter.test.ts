@@ -62,9 +62,29 @@ async function requestJson<T = unknown>(
   return { status: res.status, body };
 }
 
-function buildAuthenticatedTestApp() {
+function buildAuthenticatedTestApp(getOrganizationId: () => string) {
   const testApp = express();
   testApp.use(express.json());
+  testApp.use((req, _res, next) => {
+    const orgId = getOrganizationId();
+    req.staff = {
+      id: "00000000-0000-4000-8000-000000000099",
+      organizationId: orgId,
+      clerkUserId: "test_clerk_sc_admin",
+      name: "Test SC Admin",
+      email: "sc-admin@queueflow.test",
+      role: "ADMIN",
+      isActive: true,
+      organization: {
+        id: orgId,
+        name: "SC Test Org",
+        slug: "sc-test-org",
+        businessType: "CLINIC",
+        isActive: true,
+      },
+    };
+    next();
+  });
 
   const services = express.Router();
   services.get("/", listServicesController);
@@ -133,6 +153,7 @@ describe("QueueFlow Milestone 2: Service & Counter APIs", () => {
   let testServer: Server;
   let testBaseUrl: string;
 
+  let organizationId: string;
   let activeStaffId: string;
   let inactiveStaffId: string;
   let testCounterNumberBase: number;
@@ -145,7 +166,7 @@ describe("QueueFlow Milestone 2: Service & Counter APIs", () => {
     }
     realBaseUrl = `http://127.0.0.1:${realAddr.port}`;
 
-    const authedApp = buildAuthenticatedTestApp();
+    const authedApp = buildAuthenticatedTestApp(() => organizationId);
     testServer = authedApp.listen(0);
     const testAddr = testServer.address();
     if (!testAddr || typeof testAddr === "string") {
@@ -156,8 +177,21 @@ describe("QueueFlow Milestone 2: Service & Counter APIs", () => {
     const suffix = Date.now();
     testCounterNumberBase = 80000 + (suffix % 10000);
 
+    const org = await prisma.organization.create({
+      data: {
+        name: `SC Org ${suffix}`,
+        slug: `sc-org-${suffix}`,
+        businessType: "CLINIC",
+        ownerName: "SC Admin",
+        businessEmail: `sc-org-${suffix}@queueflow.test`,
+        contactPhone: "+919800000004",
+      },
+    });
+    organizationId = org.id;
+
     const activeStaff = await prisma.staff.create({
       data: {
+        organizationId,
         clerkUserId: `test_clerk_active_${suffix}`,
         name: "Test Active Staff",
         email: `active-${suffix}@queueflow.test`,
@@ -170,6 +204,7 @@ describe("QueueFlow Milestone 2: Service & Counter APIs", () => {
 
     const inactiveStaff = await prisma.staff.create({
       data: {
+        organizationId,
         clerkUserId: `test_clerk_inactive_${suffix}`,
         name: "Test Inactive Staff",
         email: `inactive-${suffix}@queueflow.test`,
@@ -193,6 +228,9 @@ describe("QueueFlow Milestone 2: Service & Counter APIs", () => {
     }
     if (createdStaffIds.length > 0) {
       await prisma.staff.deleteMany({ where: { id: { in: createdStaffIds } } });
+    }
+    if (organizationId) {
+      await prisma.organization.deleteMany({ where: { id: organizationId } });
     }
 
     await new Promise<void>((resolve) => realServer.close(() => resolve()));
@@ -433,6 +471,7 @@ describe("QueueFlow Milestone 2: Service & Counter APIs", () => {
     // 10. Prevent changing counter's service if tokens exist -> 409
     const token = await prisma.token.create({
       data: {
+        organizationId,
         tokenNumber: 1,
         displayToken: "T001",
         customerName: "Test Customer",
