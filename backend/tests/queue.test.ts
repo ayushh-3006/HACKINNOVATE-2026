@@ -582,6 +582,13 @@ describe("QueueFlow Milestone 4: Queue Engine", () => {
   });
 
   it("recalculates queue positions and ETAs automatically on customer cancel and staff WAITING skip, enforces ownership and terminal rules, and serializes concurrent cancel/skip", async () => {
+    if (createdTokenIds.length > 0) {
+      await prisma.token.updateMany({
+        where: { id: { in: createdTokenIds }, status: { in: ["WAITING", "CALLED"] } },
+        data: { status: "COMPLETED" },
+      });
+    }
+
     const book = (name: string, phone: string, targetCounterId: string) =>
       requestJson<TokenDto>(testBaseUrl, "/api/tokens", {
         method: "POST",
@@ -593,13 +600,11 @@ describe("QueueFlow Milestone 4: Queue Engine", () => {
         }),
       });
 
-    const [aRes, bRes, cRes, dRes, otherCounterRes] = await Promise.all([
-      book("Queue A", "9811111111", counter1Id),
-      book("Queue B", "9822222222", counter1Id),
-      book("Queue C", "9833333333", counter1Id),
-      book("Queue D", "9844444444", counter1Id),
-      book("Other Counter", "9855555555", counter2Id),
-    ]);
+    const aRes = await book("Queue A", "9811111111", counter1Id);
+    const bRes = await book("Queue B", "9822222222", counter1Id);
+    const cRes = await book("Queue C", "9833333333", counter1Id);
+    const dRes = await book("Queue D", "9844444444", counter1Id);
+    const otherCounterRes = await book("Other Counter", "9855555555", counter2Id);
 
     for (const r of [aRes, bRes, cRes, dRes, otherCounterRes]) {
       assert.equal(r.status, 201);

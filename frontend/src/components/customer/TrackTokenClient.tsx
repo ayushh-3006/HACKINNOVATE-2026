@@ -44,12 +44,12 @@ import {
 } from "@/lib/live-queue-service";
 import { findTokenById, normalizeTokenId, type TokenStatus } from "@/lib/queue-mock";
 import { isValidClerkPublishableKey } from "@/lib/clerk-config";
+import { INDIAN_MOBILE_ERROR, parseIndianMobile } from "@/lib/phone";
 
 const HAS_CLERK_KEY = isValidClerkPublishableKey(
   process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
 );
 const LIVE_POLL_INTERVAL_MS = 7000;
-const INDIAN_PHONE_REGEX = /^(?:\+91|91|0)?[6-9]\d{9}$/;
 
 const SAMPLE_IDS = [
   { id: "A-104", hint: "Waiting" },
@@ -278,10 +278,10 @@ function ApiTrackTokenView({
 
     setCancelError(null);
     const requiresPhoneVerification = historyAccess !== "granted";
-    const normalizedPhone = cancelPhone.trim().replace(/[\s-]/g, "");
+    const normalizedPhone = parseIndianMobile(cancelPhone);
 
-    if (requiresPhoneVerification && !INDIAN_PHONE_REGEX.test(normalizedPhone)) {
-      setCancelError("Enter the valid 10-digit Indian mobile number used during booking.");
+    if (requiresPhoneVerification && !normalizedPhone) {
+      setCancelError(INDIAN_MOBILE_ERROR);
       return;
     }
 
@@ -293,7 +293,7 @@ function ApiTrackTokenView({
       }
 
       const updated = await cancelTokenOnServer(token.id, {
-        ...(requiresPhoneVerification ? { customerPhone: normalizedPhone } : {}),
+        ...(requiresPhoneVerification && normalizedPhone ? { customerPhone: normalizedPhone } : {}),
         authToken,
       });
 

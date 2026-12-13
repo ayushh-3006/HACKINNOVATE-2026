@@ -1,4 +1,4 @@
-import { after, before, describe, it, mock } from "node:test";
+import { after, before, beforeEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Server } from "node:http";
@@ -408,7 +408,14 @@ function createInMemoryPrisma() {
     },
   };
 
-  return db;
+  return {
+    db,
+    reset() {
+      tokens.clear();
+      events.length = 0;
+      sequences.clear();
+    },
+  };
 }
 
 async function reqJson<T = unknown>(baseUrl: string, path: string, init?: RequestInit) {
@@ -431,10 +438,12 @@ describe("QueueFlow Challenge: Automatic Queue Recalculation on Cancel & Skip", 
   let server: Server;
   let baseUrl: string;
   let activeClerkUserId: string | null = null;
+  let resetStore: () => void;
 
   before(async () => {
-    const fakePrisma = createInMemoryPrisma();
-    mock.method(databaseAdapter, "getClient", () => fakePrisma as never);
+    const fakeStore = createInMemoryPrisma();
+    resetStore = fakeStore.reset;
+    mock.method(databaseAdapter, "getClient", () => fakeStore.db as never);
     mock.method(authAdapter, "isConfigured", () => true);
     mock.method(authAdapter, "getUserId", () => activeClerkUserId);
 
@@ -446,6 +455,11 @@ describe("QueueFlow Challenge: Automatic Queue Recalculation on Cancel & Skip", 
       throw new Error("Failed to bind server");
     }
     baseUrl = `http://127.0.0.1:${addr.port}`;
+  });
+
+  beforeEach(() => {
+    activeClerkUserId = null;
+    resetStore();
   });
 
   after(async () => {
@@ -643,5 +657,169 @@ describe("QueueFlow Challenge: Automatic Queue Recalculation on Cancel & Skip", 
     assert.equal(otherCounterTrack.body.data?.queuePosition, 1);
     assert.equal(otherOrgTrack.body.data?.status, "WAITING");
     assert.equal(otherOrgTrack.body.data?.queuePosition, 1);
+  });
+
+  it("handles 5 waiting tokens cancel/skip at position 2 and safely frees CALLED slot on staff cancel/skip", async () => {
+    const book = (name: string, phone: string) =>
+      reqJson<{ id: string; status: TokenStatus }>(baseUrl, "/api/tokens", {
+        method: "POST",
+        body: JSON.stringify({
+          customerName: name,
+          customerPhone: phone,
+          serviceId: SERVICE1_ID,
+          counterId: COUNTER1_ID,
+        }),
+      });
+
+    // Scenario A: 5 waiting tokens, customer cancels token 2
+    const fiveForCancel = await Promise.all([
+      book("A1", "9800000001"),
+      book("A2", "9800000002"),
+      book("A3", "9800000003"),
+      book("A4", "9800000004"),
+      book("A5", "9800000005"),
+    ]);
+    const cancelIds = fiveForCancel.map((r) => r.body.data!.id);
+
+    const cancelPos2 = await reqJson<{
+      updatedQueue: {
+        totalWaiting: number;
+        waitingTokens: Array<{ id: string; queuePosition: number; estimatedWaitMinutes: number }>;
+      };
+    }>(baseUrl, `/api/tokens/${cancelIds[1]}/cancel`, {
+      method: "POST",
+      body: JSON.stringify({ customerPhone: "9800000002" }),
+    });
+    assert.equal(cancelPos2.status, 200);
+    assert.equal(cancelPos2.body.data?.updatedQueue.totalWaiting, 4);
+    assert.deepEqual(
+      cancelPos2.body.data?.updatedQueue.waitingTokens.map((t) => [
+        t.id,
+        t.queuePosition,
+        t.estimatedWaitMinutes,
+      ]),
+      [
+        [cancelIds[0], 1, 0],
+        [cancelIds[2], 2, 10],
+        [cancelIds[3], 3, 20],
+        [cancelIds[4], 4, 30],
+      ]
+    );
+
+    // Scenario B: Staff calls A1 (CALLED) -> ETAs reflect ~10m remaining serving time, then staff cancels CALLED A1
+    activeClerkUserId = "clerk_staff_1";
+    const callA1 = await reqJson<{ id: string; status: TokenStatus }>(
+      baseUrl,
+      `/api/counters/${COUNTER1_ID}/call-next`,
+      { method: "POST" }
+    );
+    assert.equal(callA1.status, 200);
+    assert.equal(callA1.body.data?.id, cancelIds[0]);
+
+    const a3WhileCalled = await reqJson<{ queuePosition: number; estimatedWaitMinutes: number }>(
+      baseUrl,
+      `/api/tokens/${cancelIds[2]}`
+    );
+    assert.equal(a3WhileCalled.body.data?.queuePosition, 1);
+    assert.equal(a3WhileCalled.body.data?.estimatedWaitMinutes, 10);
+
+    const staffCancelCalled = await reqJson<{
+      status: TokenStatus;
+      updatedQueue: {
+        calledToken: unknown;
+        waitingTokens: Array<{ id: string; queuePosition: number; estimatedWaitMinutes: number }>;
+      };
+    }>(baseUrl, `/api/tokens/${cancelIds[0]}/cancel`, { method: "POST" });
+    assert.equal(staffCancelCalled.status, 200);
+    assert.equal(staffCancelCalled.body.data?.status, "CANCELLED");
+    assert.equal(staffCancelCalled.body.data?.updatedQueue.calledToken, null);
+    assert.deepEqual(
+      staffCancelCalled.body.data?.updatedQueue.waitingTokens.map((t) => [
+        t.id,
+        t.queuePosition,
+        t.estimatedWaitMinutes,
+      ]),
+      [
+        [cancelIds[2], 1, 0],
+        [cancelIds[3], 2, 10],
+        [cancelIds[4], 3, 20],
+      ]
+    );
+
+    // Counter slot is free: staff can immediately call next (A3)
+    const callA3 = await reqJson<{ id: string; status: TokenStatus }>(
+      baseUrl,
+      `/api/counters/${COUNTER1_ID}/call-next`,
+      { method: "POST" }
+    );
+    assert.equal(callA3.status, 200);
+    assert.equal(callA3.body.data?.id, cancelIds[2]);
+
+    // Staff skips currently CALLED A3 -> slot released, A4/A5 shift, Call Next promotes A4
+    const skipCalledA3 = await reqJson<{
+      status: TokenStatus;
+      updatedQueue: {
+        calledToken: unknown;
+        waitingTokens: Array<{ id: string; queuePosition: number; estimatedWaitMinutes: number }>;
+      };
+    }>(baseUrl, `/api/tokens/${cancelIds[2]}/skip`, { method: "POST" });
+    assert.equal(skipCalledA3.status, 200);
+    assert.equal(skipCalledA3.body.data?.status, "SKIPPED");
+    assert.equal(skipCalledA3.body.data?.updatedQueue.calledToken, null);
+    assert.deepEqual(
+      skipCalledA3.body.data?.updatedQueue.waitingTokens.map((t) => [
+        t.id,
+        t.queuePosition,
+        t.estimatedWaitMinutes,
+      ]),
+      [
+        [cancelIds[3], 1, 0],
+        [cancelIds[4], 2, 10],
+      ]
+    );
+
+    const callA4 = await reqJson<{ id: string }>(
+      baseUrl,
+      `/api/counters/${COUNTER1_ID}/call-next`,
+      { method: "POST" }
+    );
+    assert.equal(callA4.status, 200);
+    assert.equal(callA4.body.data?.id, cancelIds[3]);
+
+    // Scenario C: Reset queue and test 5 waiting tokens with skip at position 2
+    resetStore();
+    const fiveForSkip = await Promise.all([
+      book("B1", "9800000011"),
+      book("B2", "9800000012"),
+      book("B3", "9800000013"),
+      book("B4", "9800000014"),
+      book("B5", "9800000015"),
+    ]);
+    const skipIds = fiveForSkip.map((r) => r.body.data!.id);
+
+    activeClerkUserId = "clerk_staff_1";
+    const skipPos2 = await reqJson<{
+      status: TokenStatus;
+      updatedQueue: {
+        totalWaiting: number;
+        waitingTokens: Array<{ id: string; queuePosition: number; estimatedWaitMinutes: number }>;
+      };
+    }>(baseUrl, `/api/tokens/${skipIds[1]}/skip`, { method: "POST" });
+    assert.equal(skipPos2.status, 200);
+    assert.equal(skipPos2.body.data?.status, "SKIPPED");
+    assert.equal(skipPos2.body.data?.updatedQueue.totalWaiting, 4);
+    assert.deepEqual(
+      skipPos2.body.data?.updatedQueue.waitingTokens.map((t) => [
+        t.id,
+        t.queuePosition,
+        t.estimatedWaitMinutes,
+      ]),
+      [
+        [skipIds[0], 1, 0],
+        [skipIds[2], 2, 10],
+        [skipIds[3], 3, 20],
+        [skipIds[4], 4, 30],
+      ]
+    );
   });
 });
