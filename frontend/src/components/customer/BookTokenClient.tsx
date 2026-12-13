@@ -26,7 +26,7 @@ import PublicShell from "@/components/layout/PublicShell";
 import { StateNotice, StatusBadge, SurfaceCard } from "@/components/ui/QueuePrimitives";
 import {
   fetchBookingOptions,
-  fetchCountersForService,
+  fetchServiceCounters,
   submitBooking,
   type AppointmentPreference,
   type BookingConfirmation,
@@ -51,8 +51,8 @@ const STEP_LABELS: { step: BookingStep; title: string }[] = [
   { step: 4, title: "Digital Token" },
 ];
 
-function getServiceIcon(serviceId: string) {
-  const key = serviceId.toLowerCase();
+function getServiceIcon(serviceName: string) {
+  const key = serviceName.toLowerCase();
   if (key.includes("bank")) return Building2;
   if (key.includes("support")) return Headphones;
   if (key.includes("verif") || key.includes("doc")) return FileCheck2;
@@ -158,7 +158,7 @@ export default function BookTokenClient() {
     setCountersLoading(true);
     setCountersError(null);
     try {
-      const result = await fetchCountersForService(serviceId);
+      const result = await fetchServiceCounters(serviceId);
       setServiceCounters(result.counters);
       const firstActive = result.counters.find((c) => c.status === "active");
       setSelectedCounterId(firstActive?.id ?? "");
@@ -960,7 +960,7 @@ export default function BookTokenClient() {
                     </p>
                     {confirmation.backendTokenId && (
                       <p className="font-mono text-[11px] text-white/55">
-                        Token ID: {confirmation.backendTokenId}
+                        Token UUID: {confirmation.backendTokenId}
                       </p>
                     )}
                   </div>

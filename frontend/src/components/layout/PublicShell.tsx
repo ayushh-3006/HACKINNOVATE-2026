@@ -10,7 +10,7 @@ export type PublicNavKey = "book" | "queue" | "track";
 const PUBLIC_NAV_ITEMS: { key: PublicNavKey; href: string; label: string }[] = [
   { key: "book", href: "/book", label: "Book & Token" },
   { key: "queue", href: "/queue", label: "Live Queue" },
-  { key: "track", href: "/track/A-104", label: "Track Token" },
+  { key: "track", href: "/track", label: "Track Token" },
 ];
 
 export default function PublicShell({
@@ -67,7 +67,7 @@ export default function PublicShell({
 
           <div className="flex items-center gap-2">
             <Link
-              href="/login"
+              href="/sign-in"
               className="hidden rounded-lg px-3 py-1.5 text-xs font-medium text-white/70 transition hover:bg-white/[0.06] hover:text-white sm:inline-flex"
             >
               Staff Login
@@ -116,7 +116,7 @@ export default function PublicShell({
               })}
               <div className="mt-2 grid grid-cols-2 gap-2 border-t border-white/10 pt-3">
                 <Link
-                  href="/login"
+                  href="/sign-in"
                   onClick={() => setMobileOpen(false)}
                   className="inline-flex items-center justify-center rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-xs font-medium text-white"
                 >
@@ -156,10 +156,10 @@ export default function PublicShell({
             <Link href="/queue" className="inline-flex items-center gap-1 hover:text-white">
               <Tv size={12} /> Live Queue
             </Link>
-            <Link href="/track/A-104" className="inline-flex items-center gap-1 hover:text-white">
+            <Link href="/track" className="inline-flex items-center gap-1 hover:text-white">
               <Search size={12} /> Track Token
             </Link>
-            <Link href="/login" className="hover:text-white">
+            <Link href="/sign-in" className="hover:text-white">
               Staff Login
             </Link>
           </div>

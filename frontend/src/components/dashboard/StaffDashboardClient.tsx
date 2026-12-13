@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useAuth, useUser } from "@clerk/nextjs";
+import { SignOutButton, useAuth, useUser } from "@clerk/nextjs";
 import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
   Clock,
   LogIn,
+  LogOut,
   MonitorCheck,
   RefreshCw,
   ShieldAlert,
@@ -373,14 +374,23 @@ function StaffDashboardView({
               message={loadError.message}
               action={
                 <div className="flex flex-wrap gap-2">
-                  {isAccessDenied && (
+                  {isAccessDenied && HAS_CLERK_KEY ? (
+                    <SignOutButton redirectUrl="/sign-in">
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-semibold text-[#050505] hover:bg-white/90"
+                      >
+                        <LogOut size={13} /> Switch Account
+                      </button>
+                    </SignOutButton>
+                  ) : isAccessDenied ? (
                     <Link
                       href="/sign-in"
                       className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-semibold text-[#050505] hover:bg-white/90"
                     >
                       <LogIn size={13} /> Sign In
                     </Link>
-                  )}
+                  ) : null}
                   <button
                     type="button"
                     onClick={triggerReload}

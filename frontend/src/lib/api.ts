@@ -46,7 +46,7 @@ function getFriendlyHttpMessage(status: number, serverMessage?: string): string 
   switch (status) {
     case 400:
     case 422:
-      return serverMessage || "Invalid request parameters. Please check your input.";
+      return serverMessage || "Invalid request parameters. Please review your input.";
     case 401:
       return "Your session is missing or expired. Please sign in again.";
     case 403:
@@ -109,7 +109,10 @@ async function request<T>(
       cache: options?.cache ?? "no-store",
       signal: options?.signal,
     });
-  } catch {
+  } catch (err: unknown) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw err;
+    }
     throw new ApiError(
       "Unable to reach the QueueFlow server. Please check your connection and try again.",
       503,

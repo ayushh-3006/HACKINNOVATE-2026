@@ -10,8 +10,8 @@ export interface BackendStaffProfileDto {
   email: string;
   role: BackendStaffRole;
   isActive: boolean;
-  createdAt: string;
-  updatedAt: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface BackendServiceDto {
@@ -133,6 +133,8 @@ export interface BackendDashboardCounterSnapshotDto {
   averageServiceMinutes: number;
 }
 
+export type BackendDashboardCounterDto = BackendDashboardCounterSnapshotDto;
+
 export interface BackendDashboardCountersDto {
   dateRange: {
     from: string;
@@ -140,6 +142,8 @@ export interface BackendDashboardCountersDto {
   };
   counters: BackendDashboardCounterSnapshotDto[];
 }
+
+export type BackendDashboardCountersResponseDto = BackendDashboardCountersDto;
 
 export interface BackendRecentTokenItemDto {
   id: string;
@@ -151,6 +155,8 @@ export interface BackendRecentTokenItemDto {
   createdAt: string;
 }
 
+export type BackendRecentTokenDto = BackendRecentTokenItemDto;
+
 export interface BackendDashboardRecentTokensDto {
   items: BackendRecentTokenItemDto[];
   pagination: {
@@ -160,6 +166,8 @@ export interface BackendDashboardRecentTokensDto {
     totalPages: number;
   };
 }
+
+export type BackendRecentTokensResponseDto = BackendDashboardRecentTokensDto;
 
 export interface BackendTokenHistoryEventDto {
   id: string;

@@ -48,6 +48,7 @@ export interface CreateBookingRequest {
 
 export interface BookingConfirmation {
   tokenNumber: string;
+  numericTokenNumber?: number;
   backendTokenId?: string;
   serviceName: string;
   counterName: string;
@@ -93,10 +94,10 @@ export async function fetchBookingOptions(): Promise<BookingOptionsData> {
 }
 
 /**
- * Loads selected service details and mapped counters via:
- * GET /api/services/:id and GET /api/services/:serviceId/counters
+ * Loads details for a selected service (GET /api/services/:id) and its counters
+ * (GET /api/services/:serviceId/counters), enriched with live queue waiting counts.
  */
-export async function fetchCountersForService(
+export async function fetchServiceCounters(
   serviceId: string
 ): Promise<ServiceCountersResult> {
   if (IS_BACKEND_CONFIGURED) {
@@ -132,9 +133,11 @@ export async function fetchCountersForService(
   return { service, counters };
 }
 
+export const fetchCountersForService = fetchServiceCounters;
+
 /**
- * Submits POST /api/tokens when NEXT_PUBLIC_API_URL is configured:
- * { customerName, customerPhone, serviceId, counterId }.
+ * Submits POST /api/tokens ({ customerName, customerPhone, serviceId, counterId })
+ * and fetches live position & wait time from GET /api/tokens/:id.
  * Never generates fake success responses when an API request fails.
  */
 export async function submitBooking(
@@ -155,16 +158,17 @@ export async function submitBooking(
 
     return {
       tokenNumber: created.displayToken,
+      numericTokenNumber: created.tokenNumber,
       backendTokenId: created.id,
-      serviceName: created.service.name,
-      counterName: created.counter.name,
-      desk: `Counter #${created.counter.counterNumber}`,
+      serviceName: trackedDetails.service.name,
+      counterName: trackedDetails.counter.name,
+      desk: `Counter #${trackedDetails.counter.counterNumber}`,
       queuePosition: trackedDetails.queuePosition ?? null,
       estimatedWaitMins: trackedDetails.estimatedWaitMinutes ?? null,
       bookingStatus: created.status,
       appointmentPreference: "walk-in",
       trackingUrl: `/track/${created.id}`,
-      fullName: created.customerName,
+      fullName: trackedDetails.customerName,
       mobileNumber: sanitizedPhone,
       issuedAt: new Date(created.createdAt).toLocaleTimeString([], {
         hour: "2-digit",

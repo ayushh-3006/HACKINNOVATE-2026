@@ -1,6 +1,7 @@
 import { IS_BACKEND_CONFIGURED, apiClient } from "@/lib/api";
 import {
   mapBackendTokenStatus,
+  type BackendCounterDto,
   type BackendDashboardCounterSnapshotDto,
   type BackendDashboardCountersDto,
   type BackendDashboardOverviewDto,
@@ -102,12 +103,20 @@ export interface StaffDashboardBundle {
   dataSource: "api" | "mock";
 }
 
+export const DEFAULT_STAFF_PROFILE: StaffProfileInfo = {
+  name: "Staff Member",
+  role: "STAFF",
+  initials: "SM",
+};
+
 export function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "ST";
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
+
+export const formatStaffInitials = getInitials;
 
 function mapCounterSnapshot(dto: BackendDashboardCounterSnapshotDto): StaffCounterSnapshot {
   return {
@@ -132,13 +141,12 @@ function mapCounterSnapshot(dto: BackendDashboardCounterSnapshotDto): StaffCount
 
 function buildRecentTokensQueryString(params: RecentTokensFilterParams): string {
   const search = new URLSearchParams();
-  if (params.page) search.set("page", String(params.page));
-  if (params.limit) search.set("limit", String(params.limit));
+  search.set("page", String(params.page ?? 1));
+  search.set("limit", String(params.limit ?? 10));
   if (params.status && params.status !== "ALL") search.set("status", params.status);
-  if (params.counterId) search.set("counterId", params.counterId);
-  if (params.serviceId) search.set("serviceId", params.serviceId);
-  const qs = search.toString();
-  return qs ? `?${qs}` : "";
+  if (params.counterId && params.counterId !== "all") search.set("counterId", params.counterId);
+  if (params.serviceId && params.serviceId !== "all") search.set("serviceId", params.serviceId);
+  return `?${search.toString()}`;
 }
 
 export async function fetchStaffProfile(
@@ -191,7 +199,6 @@ export async function fetchRecentTokensPage(
     };
   }
 
-  // Local preview mode only when NEXT_PUBLIC_API_URL is unset
   const mapped: StaffRecentTokenItem[] = INITIAL_TOKENS.map((t) => {
     const backendStatus: BackendTokenStatus =
       t.status === "called" || t.status === "serving"
@@ -218,11 +225,11 @@ export async function fetchRecentTokensPage(
     if (params.status && params.status !== "ALL" && item.backendStatus !== params.status) {
       return false;
     }
-    if (params.counterId) {
+    if (params.counterId && params.counterId !== "all") {
       const counter = INITIAL_COUNTERS.find((c) => c.id === params.counterId);
       if (counter && item.counterName !== counter.name) return false;
     }
-    if (params.serviceId) {
+    if (params.serviceId && params.serviceId !== "all") {
       const service = SERVICES.find((s) => s.id === params.serviceId);
       if (service && item.serviceName !== service.name) return false;
     }
@@ -243,18 +250,26 @@ export async function fetchRecentTokensPage(
 
 export async function fetchStaffDashboardBundle(
   filters: RecentTokensFilterParams,
-  authToken: string | null | undefined
+  authToken: string | null | undefined,
+  dateRange?: { from?: string; to?: string }
 ): Promise<StaffDashboardBundle> {
   if (IS_BACKEND_CONFIGURED) {
+    const rangeParams = new URLSearchParams();
+    if (dateRange?.from) rangeParams.set("from", dateRange.from);
+    if (dateRange?.to) rangeParams.set("to", dateRange.to);
+    const rangeSuffix = rangeParams.toString() ? `?${rangeParams.toString()}` : "";
+
     const [staffProfile, overviewDto, countersDto, recentTokens, servicesDto] =
       await Promise.all([
         fetchStaffProfile(authToken),
-        apiClient.get<BackendDashboardOverviewDto>("/api/dashboard/overview", {
-          token: authToken,
-        }),
-        apiClient.get<BackendDashboardCountersDto>("/api/dashboard/counters", {
-          token: authToken,
-        }),
+        apiClient.get<BackendDashboardOverviewDto>(
+          `/api/dashboard/overview${rangeSuffix}`,
+          { token: authToken }
+        ),
+        apiClient.get<BackendDashboardCountersDto>(
+          `/api/dashboard/counters${rangeSuffix}`,
+          { token: authToken }
+        ),
         fetchRecentTokensPage(filters, authToken),
         apiClient.get<BackendServiceDto[]>("/api/services").catch(() => []),
       ]);
@@ -366,11 +381,13 @@ export async function requestUpdateCounterStatus(
   counterId: string,
   isActive: boolean,
   authToken: string | null | undefined
-): Promise<unknown> {
+): Promise<BackendCounterDto | null> {
   if (!IS_BACKEND_CONFIGURED) return null;
-  return apiClient.patch(
+  return apiClient.patch<BackendCounterDto>(
     `/api/counters/${encodeURIComponent(counterId)}/status`,
     { isActive },
     { token: authToken }
   );
 }
+
+export const requestToggleCounter = requestUpdateCounterStatus;
