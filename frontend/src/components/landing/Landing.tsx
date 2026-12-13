@@ -5,44 +5,38 @@ import Link from "next/link";
 import { SignOutButton, UserButton, useAuth } from "@clerk/nextjs";
 import {
   ArrowRight,
-  Handshake,
+  CalendarClock,
   LogOut,
-  Sparkles,
-  Scale,
-  FileSearch,
+  Ticket,
+  Timer,
+  MonitorCheck,
   ShieldCheck,
   SlidersHorizontal,
-  MessageSquareText,
+  BellRing,
   ChevronDown,
   Building2,
-  Factory,
   Users,
-  MapPin,
-  BadgeCheck,
-  Package,
-  IndianRupee,
   Clock,
   CheckCircle2,
-  Send,
   BarChart3,
-  Info,
-  Play,
+  Layers,
   Menu,
   X,
   type LucideIcon,
 } from "lucide-react";
 import ProductMock from "./ProductMock";
-import DealFlowAssistant from "./DealFlowAssistant";
+import QueueFlowAssistant from "./DealFlowAssistant";
 import { resolveLogoDestination } from "@/lib/navigation";
 import "./landing.css";
 
 const SIGN_IN_HREF = "/login";
 const SIGN_UP_HREF = "/signup";
 const DASHBOARD_HREF = "/dashboard";
-const LISTINGS_HREF = "/listings";
-const MATCHES_HREF = "/matches";
-const CONNECTIONS_HREF = "/connections";
-const DEMO_HREF = "#walkthrough";
+const BOOK_HREF = "/book";
+const QUEUE_HREF = "/queue";
+const TRACK_SAMPLE_HREF = "/track/A-104";
+const EXPLORE_HREF = "#features";
+const WALKTHROUGH_HREF = "#walkthrough";
 const HAS_CLERK_KEY = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
 const COPYRIGHT_YEAR = 2026;
 
@@ -58,54 +52,54 @@ type Visual =
 
 const FEATURES: { icon: LucideIcon; title: string; body: string; wide?: boolean; visual: Visual }[] = [
   {
-    icon: Sparkles,
-    title: "Describe your requirement in plain words",
-    body: "Write what your business needs or offers in everyday language. QueueFlow organizes the details into editable drafts so you review every field before saving.",
+    icon: Ticket,
+    title: "Instant digital tokens & slot booking",
+    body: "Visitors can book an appointment window in advance or generate a digital walk-in token from any device without standing in physical lines.",
     wide: true,
     visual: "intake",
   },
   {
     icon: Building2,
-    title: "Your business profile & listings",
-    body: "Use one account to buy products, sell services, or find partners. Keep active listings for what your business needs and what it offers.",
+    title: "Multi-counter service routing",
+    body: "Organize clinics, banks, offices, or service centers into dedicated counters with clear service categories and active status.",
     visual: "profile",
   },
   {
-    icon: Scale,
-    title: "Clear match scoring",
-    body: "Suitable businesses are scored consistently across category fit, pricing, order size, and mutual interest — no guesswork.",
+    icon: Timer,
+    title: "Live estimated wait times",
+    body: "QueueFlow estimates waiting time from active queue depth and counter pace so visitors always know when their turn is approaching.",
     visual: "scoring",
   },
   {
-    icon: FileSearch,
-    title: "Why companies match — or do not match",
-    body: "See exact reasons why a business fits your needs, and why others were left out along with what would need to change.",
+    icon: MonitorCheck,
+    title: "Real-time queue position & counter display",
+    body: "Customers see their exact position in line, the token currently being served, and which counter to approach next.",
     wide: true,
     visual: "explanations",
   },
   {
-    icon: Info,
-    title: "Honest business information",
-    body: "Shows profile completeness, years in business, and active listings, while clearly marking listed certifications as self-reported.",
+    icon: SlidersHorizontal,
+    title: "Staff counter management console",
+    body: "Call the next token, mark appointments as served, pause a counter for breaks, or manage walk-in and priority visitors cleanly.",
     wide: true,
     visual: "trust",
   },
   {
-    icon: Send,
-    title: "Connect with a business",
-    body: "Edit your introduction message, send a connection request with the saved match reasons, and accept or decline requests in your inbox.",
+    icon: BellRing,
+    title: "Check-in & arrival confirmations",
+    body: "Confirm visitor arrivals, handle missed turns gracefully, and keep service lanes moving without manual roll calls.",
     visual: "connections",
   },
   {
     icon: ShieldCheck,
-    title: "Must-have requirement checks",
-    body: "Certifications, delivery areas, minimum order size, capacity, and price ranges must fit before a company is shown as a match.",
+    title: "Slot capacity & lane rules",
+    body: "Prevent crowding with configurable time-slot limits, buffer windows, and separate lanes for scheduled appointments and walk-ins.",
     visual: "constraints",
   },
   {
     icon: BarChart3,
-    title: "Sample match results check",
-    body: "Check how accurately the matching system handles our sample dataset — clearly labeled as sample test data, not real-world accuracy.",
+    title: "Service flow & wait-time visibility",
+    body: "Track average wait duration, tokens served, and peak service hours across counters to keep daily operations running smoothly.",
     wide: true,
     visual: "evaluation",
   },
@@ -113,55 +107,55 @@ const FEATURES: { icon: LucideIcon; title: string; body: string; wide?: boolean;
 
 const STEPS: { icon: LucideIcon; title: string; body: string }[] = [
   {
-    icon: MessageSquareText,
-    title: "1. Share What You Need or Offer",
-    body: "Set up your business profile, then type your requirement in plain words or fill in the structured form and confirm the details.",
+    icon: CalendarClock,
+    title: "1. Choose a Service or Time Slot",
+    body: "Visitors select a service category, book an upcoming appointment window, or join the live walk-in queue in seconds.",
   },
   {
-    icon: SlidersHorizontal,
-    title: "2. See Suitable Partners & Reasons",
-    body: "QueueFlow checks your must-have requirements, ranks matching businesses, and explains why other companies were not matched.",
+    icon: Ticket,
+    title: "2. Receive a Digital Token",
+    body: "QueueFlow issues a unique digital token with live queue position, active counter details, and an estimated waiting time.",
   },
   {
-    icon: Handshake,
-    title: "3. Send Connection Requests",
-    body: "Write or edit an introduction note, send a connection request, and accept or decline incoming requests in your inbox.",
+    icon: MonitorCheck,
+    title: "3. Call & Serve at the Counter",
+    body: "Staff call the next token from their counter console, keeping every visitor informed without crowded waiting rooms.",
   },
 ];
 
 const FAQ = [
   {
-    q: "How does QueueFlow help my business?",
-    a: "QueueFlow helps businesses find the right companies to work with. Tell us what your business needs or offers, and QueueFlow finds suitable partners and explains why they match.",
+    q: "How does QueueFlow reduce physical waiting lines?",
+    a: "QueueFlow replaces crowded physical lines with digital tokens and scheduled time slots. Visitors can check in remotely and arrive right when their turn approaches.",
   },
   {
-    q: "Why does QueueFlow show companies that did not match?",
-    a: "Seeing why a business was left out — such as a missing FSSAI certificate or a minimum order that is too large — saves time and helps you trust your shortlist.",
+    q: "Can customers both book appointments and join walk-in queues?",
+    a: "Yes. Organizations can offer pre-booked appointment slots alongside live walk-in digital tokens, keeping both lanes organized at the counter.",
   },
   {
-    q: "Can I review what AI writes before anything is saved?",
-    a: "Yes. When you describe a need or offer in plain words, QueueFlow creates editable draft cards. Nothing is saved until you check the fields and click Save.",
+    q: "How do visitors track their queue position and wait time?",
+    a: "Each digital token displays the currently serving number, how many people are ahead in the queue, the assigned counter, and an estimated wait time.",
   },
   {
-    q: "Are listed certifications independently verified?",
-    a: "No. QueueFlow clearly marks company certifications as self-reported and unverified. We never show fake verification badges or invented reviews.",
+    q: "What controls do staff members have at service counters?",
+    a: "Counter staff can call the next token in order, mark visits as completed, pause or resume a counter, and reassign pending tokens when needed.",
   },
   {
-    q: "What can I try in the Public Demo?",
-    a: "The demo opens a ready-made sample workspace for Sharma Foods using sample business data. You can inspect matches, exclusions, and send or respond to requests without signing up.",
+    q: "Which organizations can use QueueFlow?",
+    a: "QueueFlow is built for clinics, hospitals, banks, government service desks, campus offices, and any service center that manages visitor queues and appointments.",
   },
 ];
 
 const CAPABILITIES = [
-  "Plain-English Intake",
-  "Review Before Saving",
-  "Must-Have Checks",
-  "Clear Match Reasons",
-  "Honest Business Info",
-  "Connection Inbox",
+  "Digital Token Generation",
+  "Appointment Booking",
+  "Live Queue Position",
+  "Estimated Wait Times",
+  "Multi-Counter Control",
+  "Walk-In & Priority Lanes",
 ];
 
-interface MatchingCriterion {
+interface QueueModule {
   type: string;
   label: string;
   description: string;
@@ -170,78 +164,78 @@ interface MatchingCriterion {
   summary: string;
 }
 
-const MATCHING_CRITERIA: MatchingCriterion[] = [
+const QUEUE_MODULES: QueueModule[] = [
   {
-    type: "category",
-    label: "Product & Service Fit",
-    description: "Matches businesses offering what your listing asks for",
+    type: "tokens",
+    label: "Digital Token Generation",
+    description: "Issues unique queue numbers for walk-ins and online check-ins",
     color: "#6366f1",
-    icon: Building2,
-    summary: "Required + Scored",
+    icon: Ticket,
+    summary: "Instant",
   },
   {
-    type: "region",
-    label: "Delivery Areas",
-    description: "Checks that the supplier delivers to your city or state",
+    type: "appointments",
+    label: "Appointment Scheduling",
+    description: "Lets visitors reserve available time slots before arriving",
     color: "#3b82f6",
-    icon: MapPin,
-    summary: "Must-Have",
+    icon: CalendarClock,
+    summary: "Time-Slotted",
   },
   {
-    type: "compliance",
-    label: "Listed Certifications",
-    description: "Checks FSSAI, ISO, and BIS tags (marked as self-reported)",
+    type: "position",
+    label: "Live Queue Position",
+    description: "Shows exact spot in line and currently serving token numbers",
     color: "#10b981",
-    icon: BadgeCheck,
-    summary: "Must-Have",
-  },
-  {
-    type: "moq",
-    label: "Minimum Order Size (MOQ)",
-    description: "Makes sure a supplier's minimum order fits your volume",
-    color: "#818cf8",
-    icon: Package,
-    summary: "Required + Scored",
-  },
-  {
-    type: "pricing",
-    label: "Budget & Price Overlap",
-    description: "Compares buyer budget and supplier pricing in INR",
-    color: "#34d399",
-    icon: IndianRupee,
-    summary: "Scored Fit",
-  },
-  {
-    type: "leadtime",
-    label: "Matching Units & Terms",
-    description: "Flags missing or mismatched units instead of guessing",
-    color: "#f59e0b",
-    icon: Clock,
-    summary: "Strict Check",
-  },
-  {
-    type: "capacity",
-    label: "Supply Capacity",
-    description: "Checks that stated capacity meets what your business needs",
-    color: "#ec4899",
-    icon: Factory,
-    summary: "Must-Have",
-  },
-  {
-    type: "intent",
-    label: "Two-Way Fit Bonus",
-    description: "Highlights businesses that can both buy from and sell to you",
-    color: "#a78bfa",
     icon: Users,
-    summary: "Two-Way",
+    summary: "Real-Time",
   },
   {
-    type: "explainability",
-    label: "Clear Match Notes",
-    description: "Shows simple reasons for every match and non-match",
+    type: "waittime",
+    label: "Estimated Wait Time",
+    description: "Calculates expected wait duration from active counter pace",
+    color: "#818cf8",
+    icon: Timer,
+    summary: "Dynamic",
+  },
+  {
+    type: "counters",
+    label: "Multi-Counter Routing",
+    description: "Directs visitors to the right desk or service counter",
+    color: "#34d399",
+    icon: Building2,
+    summary: "Organized",
+  },
+  {
+    type: "staff",
+    label: "Staff Counter Console",
+    description: "Call next token, complete visits, or pause a counter cleanly",
+    color: "#f59e0b",
+    icon: MonitorCheck,
+    summary: "Counter Ops",
+  },
+  {
+    type: "priority",
+    label: "Walk-In & Priority Lanes",
+    description: "Supports urgent cases and scheduled arrivals without confusion",
+    color: "#ec4899",
+    icon: Layers,
+    summary: "Flexible",
+  },
+  {
+    type: "checkin",
+    label: "Arrival Check-In",
+    description: "Confirms visitor readiness before calling them to the desk",
+    color: "#a78bfa",
+    icon: Clock,
+    summary: "On Time",
+  },
+  {
+    type: "analytics",
+    label: "Queue Flow Metrics",
+    description: "Tracks served tokens, wait times, and daily counter throughput",
     color: "#38bdf8",
     icon: CheckCircle2,
-    summary: "Every Match",
+    summary: "Insights",
   },
 ];
 
@@ -278,7 +272,7 @@ function LandingContent({
   const logoContent = (
     <>
       <span className="lp-logo-mark">
-        <Handshake size={13} />
+        <Ticket size={13} />
       </span>
       QueueFlow
     </>
@@ -310,7 +304,8 @@ function LandingContent({
           {logoElement}
           <nav className="lp-nav-links" aria-label="Primary">
             <a href="#features">Features</a>
-            <a href="#walkthrough">Example</a>
+            <Link href={BOOK_HREF}>Book &amp; Token</Link>
+            <Link href={QUEUE_HREF}>Live Queue</Link>
             <a href="#how">How It Works</a>
             <a href="#faq">FAQ</a>
           </nav>
@@ -319,8 +314,8 @@ function LandingContent({
               <div className="lp-nav-skeleton" aria-hidden="true" />
             ) : isSignedIn ? (
               <>
-                <Link href={MATCHES_HREF} className="lp-link">
-                  Matches
+                <Link href={QUEUE_HREF} className="lp-link">
+                  Live Queue
                 </Link>
                 <Link href={DASHBOARD_HREF} className="lp-btn lp-btn-primary lp-btn-sm">
                   Dashboard
@@ -336,14 +331,14 @@ function LandingContent({
               </>
             ) : (
               <>
-                <Link href={DEMO_HREF} className="lp-link">
-                  Explore Demo
+                <Link href={TRACK_SAMPLE_HREF} className="lp-link">
+                  Track Token
                 </Link>
                 <Link href={SIGN_IN_HREF} className="lp-link">
-                  Sign In
+                  Staff Login
                 </Link>
                 <Link href={SIGN_UP_HREF} className="lp-btn lp-btn-primary lp-btn-sm">
-                  Sign Up
+                  Get Started
                 </Link>
               </>
             )}
@@ -365,9 +360,15 @@ function LandingContent({
               <a href="#features" onClick={() => setMobileMenuOpen(false)}>
                 Features
               </a>
-              <a href="#walkthrough" onClick={() => setMobileMenuOpen(false)}>
-                Example
-              </a>
+              <Link href={BOOK_HREF} onClick={() => setMobileMenuOpen(false)}>
+                Book &amp; Token
+              </Link>
+              <Link href={QUEUE_HREF} onClick={() => setMobileMenuOpen(false)}>
+                Live Queue
+              </Link>
+              <Link href={TRACK_SAMPLE_HREF} onClick={() => setMobileMenuOpen(false)}>
+                Track Token
+              </Link>
               <a href="#how" onClick={() => setMobileMenuOpen(false)}>
                 How It Works
               </a>
@@ -375,20 +376,9 @@ function LandingContent({
                 FAQ
               </a>
               {isAuthLoaded && isSignedIn && (
-                <>
-                  <Link href={DASHBOARD_HREF} onClick={() => setMobileMenuOpen(false)}>
-                    Dashboard
-                  </Link>
-                  <Link href={LISTINGS_HREF} onClick={() => setMobileMenuOpen(false)}>
-                    Needs &amp; Offers
-                  </Link>
-                  <Link href={MATCHES_HREF} onClick={() => setMobileMenuOpen(false)}>
-                    Matches
-                  </Link>
-                  <Link href={CONNECTIONS_HREF} onClick={() => setMobileMenuOpen(false)}>
-                    Connections
-                  </Link>
-                </>
+                <Link href={DASHBOARD_HREF} onClick={() => setMobileMenuOpen(false)}>
+                  Staff Dashboard
+                </Link>
               )}
             </nav>
             <div className="lp-mobile-actions">
@@ -414,30 +404,30 @@ function LandingContent({
                       </button>
                     </SignOutButton>
                   ) : (
-                    <Link
-                      href={DEMO_HREF}
+                    <a
+                      href={EXPLORE_HREF}
                       onClick={() => setMobileMenuOpen(false)}
                       className="lp-btn lp-btn-ghost lp-btn-sm"
                     >
-                      Explore Demo
-                    </Link>
+                      Explore Platform
+                    </a>
                   )}
                 </>
               ) : (
                 <>
-                  <Link
-                    href={DEMO_HREF}
+                  <a
+                    href={EXPLORE_HREF}
                     onClick={() => setMobileMenuOpen(false)}
                     className="lp-btn lp-btn-ghost lp-btn-sm"
                   >
-                    Explore Demo
-                  </Link>
+                    Explore Platform
+                  </a>
                   <Link
-                    href={SIGN_IN_HREF}
+                    href={SIGN_UP_HREF}
                     onClick={() => setMobileMenuOpen(false)}
                     className="lp-btn lp-btn-primary lp-btn-sm"
                   >
-                    Sign In
+                    Get Started
                   </Link>
                 </>
               )}
@@ -451,40 +441,35 @@ function LandingContent({
         <section className="lp-hero">
           <div className="lp-hero-glow" aria-hidden="true" />
           <div className="lp-container lp-hero-copy">
-            <Link href={DEMO_HREF} className="lp-pill">
-              <span className="lp-pill-tag">LIVE DEMO</span>
-              Try QueueFlow with sample business data — no sign-up needed
+            <a href={WALKTHROUGH_HREF} className="lp-pill">
+              <span className="lp-pill-tag">QUEUEFLOW</span>
+              Smart Digital Queue &amp; Appointment Management
               <ArrowRight size={13} />
-            </Link>
+            </a>
             <h1>
-              Find the <span className="lp-gradient-text">Right Business Partners.</span> Not Just
-              More Businesses.
+              Skip the Waiting.{" "}
+              <span className="lp-gradient-text">Experience Smarter Queues.</span>
             </h1>
             <p className="lp-lede">
-              QueueFlow helps businesses find the right companies to work with. Tell us what your
-              business needs or offers, and QueueFlow finds suitable partners and explains why they
-              match.
+              Book appointments, generate digital tokens and track your live queue position.
+              QueueFlow makes service experiences faster and simpler.
             </p>
             <div className="lp-hero-ctas">
-              <Link href={DEMO_HREF} className="lp-btn lp-btn-primary">
-                <Play size={15} fill="currentColor" /> Explore Demo
-              </Link>
               {isAuthLoaded && (
                 <Link
                   href={isSignedIn ? DASHBOARD_HREF : SIGN_UP_HREF}
-                  className="lp-btn lp-btn-ghost"
+                  className="lp-btn lp-btn-primary"
                 >
-                  {isSignedIn ? "Go to Dashboard" : "Find Business Partners"}{" "}
-                  <ArrowRight size={15} />
+                  {isSignedIn ? "Go to Dashboard" : "Get Started"} <ArrowRight size={15} />
                 </Link>
               )}
-              <a href="#walkthrough" className="lp-btn lp-btn-ghost">
-                See Example
+              <a href={EXPLORE_HREF} className="lp-btn lp-btn-ghost">
+                Explore Platform
               </a>
             </div>
             <p className="lp-fineprint">
-              <ShieldCheck size={13} /> Clear match reasons · You review every detail before saving
-              · No fake verification claims
+              <ShieldCheck size={13} /> Digital tokens &amp; appointments · Live queue position
+              &amp; wait times · Built for visitors and service counters
             </p>
           </div>
           <div id="preview" className="lp-container lp-hero-visual">
@@ -507,10 +492,10 @@ function LandingContent({
           <div className="lp-container">
             <div className="lp-section-head">
               <span className="lp-eyebrow">Features</span>
-              <h2>From describing a need to connecting with the right business</h2>
+              <h2>From booking a slot to calling the next token at the counter</h2>
               <p>
-                Previews below show sample business data. Open the demo or create an account to try
-                it with live matching.
+                Built for both visitors and service staff — clear queue visibility, digital tokens,
+                and organized counter operations in one platform.
               </p>
             </div>
             <div className="lp-bento">
@@ -532,45 +517,44 @@ function LandingContent({
         <section id="walkthrough" className="lp-section">
           <div className="lp-container">
             <div className="lp-section-head">
-              <span className="lp-eyebrow">Real Example</span>
-              <h2>See how Sharma Foods finds a packaging partner</h2>
+              <span className="lp-eyebrow">Platform Walkthrough</span>
+              <h2>See how a visitor moves through QueueFlow</h2>
               <p>
-                Follow a real example from our sample dataset — and test it yourself in the
-                interactive demo.
+                Follow a complete queue journey from digital token generation to counter service.
               </p>
             </div>
             <div className="lp-templates">
               <ScenarioCard
-                icon={Building2}
-                name="1. What Sharma Foods Needs"
-                badge="Buyer Need"
-                body="Needs 20,000 food-grade printed pouches per month in Madhya Pradesh, ₹2.50–₹4.00/unit, with FSSAI certification."
+                icon={Ticket}
+                name="1. Book or Generate Token"
+                badge="Visitor"
+                body="A visitor books General Consultation for 10:30 AM or joins the walk-in queue to receive digital token #A-104."
                 chain={[
-                  ["20k units/mo", "#6366f1"],
-                  ["FSSAI + MP", "#3b82f6"],
-                  ["₹2.50–₹4.00", "#10b981"],
+                  ["Select Service", "#6366f1"],
+                  ["Token #A-104", "#3b82f6"],
+                  ["Est. 6 min", "#10b981"],
                 ]}
               />
               <ScenarioCard
-                icon={CheckCircle2}
-                name="2. Match: Narmada Flexipack"
-                badge="Matched · 71%"
-                body="Meets all requirements: lists FSSAI, serves Madhya Pradesh, 10,000 minimum order fits the 20,000 need, and pricing overlaps."
+                icon={Clock}
+                name="2. Track Live Position"
+                badge="Live Status"
+                body="The visitor sees Counter 2 is currently serving #A-102, with 2 people ahead and an updated wait-time estimate."
                 chain={[
-                  ["All Rules Pass", "#10b981"],
-                  ["Edit Intro Note", "#3b82f6"],
-                  ["Send Request", "#a78bfa"],
+                  ["Serving #A-102", "#10b981"],
+                  ["2 Ahead", "#3b82f6"],
+                  ["Counter 2", "#a78bfa"],
                 ]}
               />
               <ScenarioCard
-                icon={ShieldCheck}
-                name="3. Not Matched: Coastal Pack"
-                badge="Not Matched"
-                body="Left out of matches with clear reasons: missing FSSAI certification, serves South India only, and 50,000 minimum order is too high."
+                icon={MonitorCheck}
+                name="3. Staff Calls Next Token"
+                badge="Counter Staff"
+                body="Staff clicks Call Next on Counter 2. Token #A-104 becomes active, the visitor walks up to the desk, and the queue advances."
                 chain={[
-                  ["No FSSAI", "#f87171"],
-                  ["Wrong Region", "#fbbf24"],
-                  ["MOQ > 20k", "#f87171"],
+                  ["Call Next", "#34d399"],
+                  ["Serving #A-104", "#818cf8"],
+                  ["Completed", "#10b981"],
                 ]}
               />
             </div>
@@ -587,16 +571,20 @@ function LandingContent({
               }}
             >
               <div style={{ flex: "1 1 300px", maxWidth: 680, minWidth: 0 }}>
-                <h3 style={{ marginTop: 0 }}>Try Connecting in the Interactive Demo</h3>
+                <h3 style={{ marginTop: 0 }}>Built for Smooth Customer &amp; Staff Experiences</h3>
                 <p>
-                  Inspect matches, see why non-matching businesses were left out, send an edited
-                  connection request, or respond to an incoming request. Note: sample results use
-                  fictional demo companies, not real-world market data.
+                  QueueFlow keeps waiting rooms calm and service counters predictable with clear
+                  digital tokens, appointment time slots, and real-time queue updates.
                 </p>
               </div>
-              <Link href={DEMO_HREF} className="lp-btn lp-btn-primary lp-walkthrough-cta">
-                Explore Demo <ArrowRight size={15} />
-              </Link>
+              <div className="flex flex-wrap gap-2">
+                <Link href={QUEUE_HREF} className="lp-btn lp-btn-ghost lp-walkthrough-cta">
+                  Live Queue Display
+                </Link>
+                <Link href={BOOK_HREF} className="lp-btn lp-btn-primary lp-walkthrough-cta">
+                  Book &amp; Get Token <ArrowRight size={15} />
+                </Link>
+              </div>
             </div>
           </div>
         </section>
@@ -606,7 +594,7 @@ function LandingContent({
           <div className="lp-container">
             <div className="lp-section-head">
               <span className="lp-eyebrow">How It Works</span>
-              <h2>Describe. Match. Connect.</h2>
+              <h2>Book. Track. Serve.</h2>
             </div>
             <ol className="lp-steps">
               {STEPS.map((s, i) => (
@@ -623,15 +611,15 @@ function LandingContent({
           </div>
         </section>
 
-        {/* Matching criteria */}
+        {/* Platform Capabilities Grid */}
         <section className="lp-section">
           <div className="lp-container">
             <div className="lp-section-head">
-              <span className="lp-eyebrow">What QueueFlow Checks</span>
-              <h2>{MATCHING_CRITERIA.length} checks behind every match</h2>
+              <span className="lp-eyebrow">Platform Capabilities</span>
+              <h2>{QUEUE_MODULES.length} building blocks behind every smooth queue</h2>
             </div>
             <div className="lp-nodes">
-              {MATCHING_CRITERIA.map((item) => {
+              {QUEUE_MODULES.map((item) => {
                 const Icon = item.icon;
                 return (
                   <div key={item.type} className="lp-node">
@@ -683,23 +671,23 @@ function LandingContent({
         {/* Final CTA */}
         <section className="lp-container lp-final">
           <div className="lp-final-card">
-            <h2>Ready to find the right business partners?</h2>
+            <h2>Ready to replace crowded waiting rooms?</h2>
             <p>
-              Try the interactive demo right away, or create your account to add what your business
-              needs and offers.
+              Create your QueueFlow account to explore digital tokens, appointment scheduling, and
+              organized counter management.
             </p>
             <div className="lp-hero-ctas" style={{ marginTop: 0 }}>
-              <Link href={DEMO_HREF} className="lp-btn lp-btn-primary">
-                Explore Demo <ArrowRight size={16} />
-              </Link>
               {isAuthLoaded && (
                 <Link
                   href={isSignedIn ? DASHBOARD_HREF : SIGN_UP_HREF}
-                  className="lp-btn lp-btn-ghost"
+                  className="lp-btn lp-btn-primary"
                 >
-                  {isSignedIn ? "Go to Dashboard" : "Create Your Account"}
+                  {isSignedIn ? "Go to Dashboard" : "Get Started"} <ArrowRight size={16} />
                 </Link>
               )}
+              <a href={EXPLORE_HREF} className="lp-btn lp-btn-ghost">
+                Explore Platform
+              </a>
             </div>
           </div>
         </section>
@@ -710,50 +698,53 @@ function LandingContent({
           <div className="lp-footer-brand">
             {logoElement}
             <p>
-              QueueFlow helps businesses find the right companies to work with. Share what you need
-              or offer, review transparent match reasons, and connect.
+              QueueFlow is a smart digital queue and appointment management platform for streamlined
+              check-ins, live wait-time visibility, and organized service counters.
             </p>
           </div>
           <div className="lp-footer-col">
-            <h4>Product</h4>
+            <h4>Customer Portal</h4>
             <ul>
               <li>
-                <a href="#how">How It Works</a>
+                <Link href={BOOK_HREF}>Book &amp; Get Token</Link>
               </li>
               <li>
-                <a href="#features">Features</a>
+                <Link href={QUEUE_HREF}>Live Queue Display</Link>
               </li>
               <li>
-                <Link href={DEMO_HREF}>Explore Demo</Link>
+                <Link href={TRACK_SAMPLE_HREF}>Track Token (#A-104)</Link>
               </li>
             </ul>
           </div>
           <div className="lp-footer-col">
-            <h4>Platform</h4>
+            <h4>Staff &amp; Platform</h4>
             <ul>
               {!isAuthLoaded ? (
                 <li>
-                  <Link href={DEMO_HREF}>Explore Demo</Link>
+                  <a href={EXPLORE_HREF}>Explore Platform</a>
                 </li>
               ) : isSignedIn ? (
                 <>
                   <li>
-                    <Link href={DASHBOARD_HREF}>Dashboard</Link>
+                    <Link href={DASHBOARD_HREF}>Staff Dashboard</Link>
                   </li>
                   <li>
-                    <Link href={MATCHES_HREF}>Matches</Link>
+                    <Link href={QUEUE_HREF}>Live Queue</Link>
                   </li>
                   <li>
-                    <Link href={CONNECTIONS_HREF}>Connections</Link>
+                    <Link href={BOOK_HREF}>Book &amp; Token</Link>
                   </li>
                 </>
               ) : (
                 <>
                   <li>
-                    <Link href={SIGN_IN_HREF}>Sign In</Link>
+                    <Link href={SIGN_IN_HREF}>Staff Login</Link>
                   </li>
                   <li>
-                    <Link href={SIGN_UP_HREF}>Sign Up</Link>
+                    <Link href={SIGN_UP_HREF}>Register Organization</Link>
+                  </li>
+                  <li>
+                    <Link href={DASHBOARD_HREF}>Staff Dashboard Preview</Link>
                   </li>
                 </>
               )}
@@ -762,10 +753,10 @@ function LandingContent({
         </div>
         <div className="lp-container lp-footer-bottom">
           <span>© {COPYRIGHT_YEAR} QueueFlow. All rights reserved.</span>
-          <span>Sample companies and benchmark metrics use synthetic demo data.</span>
+          <span>PS 1.11 · Smart Digital Queue &amp; Appointment Management</span>
         </div>
       </footer>
-      <DealFlowAssistant />
+      <QueueFlowAssistant />
     </div>
   );
 }
@@ -812,13 +803,13 @@ function FeatureVisual({ kind }: { kind: Visual }) {
     return (
       <div className="fv fv-ai" aria-hidden="true">
         <div className="fv-prompt">
-          “Need 20k FSSAI pouches/mo in MP; also offer snack co-packing (500 kg min)”
+          “Token #A-104 · General Consultation · 10:30 AM Slot · Est. 6 min wait”
           <span className="fv-caret" />
         </div>
         <div className="fv-chips">
-          <span style={{ ["--c" as string]: "#6366f1" }}>Need: Pouches</span>
-          <span style={{ ["--c" as string]: "#10b981" }}>Offer: Co-Packing</span>
-          <span style={{ ["--c" as string]: "#fbbf24" }}>Review &amp; Edit First</span>
+          <span style={{ ["--c" as string]: "#6366f1" }}>Digital Token Issued</span>
+          <span style={{ ["--c" as string]: "#10b981" }}>Counter 2 Assigned</span>
+          <span style={{ ["--c" as string]: "#fbbf24" }}>Live Updates On</span>
         </div>
       </div>
     );
@@ -828,11 +819,11 @@ function FeatureVisual({ kind }: { kind: Visual }) {
       <div className="fv fv-rerun" aria-hidden="true">
         <div className="fv-rr-row fv-rr-reused">
           <span className="fv-dot fv-success" />
-          Roles: Buyer · Seller · Collaborator
+          Counter 1 · Registration — Serving #A-101
         </div>
         <div className="fv-rr-row fv-rr-active">
           <span className="fv-dot fv-success" />
-          What You Need &amp; Offer
+          Counter 2 · Consultation
           <span className="fv-rr-btn">Active</span>
         </div>
       </div>
@@ -851,8 +842,8 @@ function FeatureVisual({ kind }: { kind: Visual }) {
   }
   if (kind === "explanations") {
     const rows: [string, string, string, string][] = [
-      ["Narmada Flexipack", "success", "FSSAI · MP · Min 10k · ₹2.8–₹4", "71%"],
-      ["Coastal Pack", "partial", "No FSSAI · Wrong Area · Min 50k", "Not Matched"],
+      ["Token #A-104", "success", "Counter 2 · 2 ahead · Est. 6 min", "Next Up"],
+      ["Token #B-209", "partial", "Counter 1 · Scheduled 11:15 AM", "Waiting"],
     ];
     return (
       <div className="fv fv-history" aria-hidden="true">
@@ -861,7 +852,7 @@ function FeatureVisual({ kind }: { kind: Visual }) {
             <span className={`fv-dot fv-${status}`} />
             <strong>{name}</strong>
             <span className={`fv-badge fv-${status}`}>
-              {status === "success" ? "Matched" : "Filtered"}
+              {status === "success" ? "Active" : "Queued"}
             </span>
             <span className="fv-run-meta">{meta}</span>
             <span className="fv-run-time">{score}</span>
@@ -875,12 +866,12 @@ function FeatureVisual({ kind }: { kind: Visual }) {
       <div className="fv fv-rerun" aria-hidden="true">
         <div className="fv-rr-row fv-rr-reused">
           <span className="fv-dot fv-success" />
-          Profile Completeness: 100% · 9 yrs active
+          Counter 2 · Serving #A-103 · 14 served today
         </div>
         <div className="fv-rr-row fv-rr-active">
           <span className="fv-dot fv-partial" />
-          FSSAI listed
-          <span className="fv-rr-tag">Self-reported · Unverified</span>
+          Next in queue: #A-104
+          <span className="fv-rr-tag">Call Next</span>
         </div>
       </div>
     );
@@ -890,13 +881,13 @@ function FeatureVisual({ kind }: { kind: Visual }) {
       <div className="fv fv-rerun" aria-hidden="true">
         <div className="fv-rr-row fv-rr-reused">
           <span className="fv-dot fv-success" />
-          Match reasons saved with intro
-          <span className="fv-rr-tag">Pending</span>
+          Visitor #A-104 checked in on time
+          <span className="fv-rr-tag">Ready</span>
         </div>
         <div className="fv-rr-row fv-rr-active">
           <span className="fv-dot fv-success" />
-          Connection Inbox
-          <span className="fv-rr-btn">Accept / Decline</span>
+          Arrival Confirmation
+          <span className="fv-rr-btn">Confirmed</span>
         </div>
       </div>
     );
@@ -905,8 +896,8 @@ function FeatureVisual({ kind }: { kind: Visual }) {
     return (
       <div className="fv fv-wires" aria-hidden="true">
         {[
-          ["Certifications & Delivery Area", "#34d399"],
-          ["Minimum Order & Units", "#818cf8"],
+          ["Appointment Slots & Buffers", "#34d399"],
+          ["Walk-In & Priority Lanes", "#818cf8"],
         ].map(([label, color]) => (
           <div key={label} className="fv-wire-row">
             <span className="fv-port" style={{ background: color }} />
@@ -915,7 +906,7 @@ function FeatureVisual({ kind }: { kind: Visual }) {
             <span className="fv-wire-label">{label}</span>
           </div>
         ))}
-        <div className="fv-refuse">Missing details are never guessed.</div>
+        <div className="fv-refuse">Balanced slots prevent counter overbooking.</div>
       </div>
     );
   }
@@ -923,15 +914,15 @@ function FeatureVisual({ kind }: { kind: Visual }) {
     <div className="fv fv-history" aria-hidden="true">
       <div className="fv-run">
         <span className="fv-dot fv-success" />
-        <strong>Top-5 Sample Accuracy</strong>
-        <span className="fv-run-meta">4 sample queries · Top-1 match</span>
-        <span className="fv-run-time">100%</span>
+        <strong>Average Wait Time</strong>
+        <span className="fv-run-meta">Counters 1 &amp; 2 · Today</span>
+        <span className="fv-run-time">6 min</span>
       </div>
       <div className="fv-run">
         <span className="fv-dot fv-success" />
-        <strong>Requirement Check Accuracy</strong>
-        <span className="fv-run-meta">12 sample cases · 8/8 filtered</span>
-        <span className="fv-run-time">100%</span>
+        <strong>On-Time Check-Ins</strong>
+        <span className="fv-run-meta">Scheduled appointments · Today</span>
+        <span className="fv-run-time">94%</span>
       </div>
     </div>
   );

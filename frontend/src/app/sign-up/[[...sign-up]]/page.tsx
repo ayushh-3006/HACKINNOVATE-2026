@@ -24,7 +24,7 @@ export default function SignUpPage() {
   return (
     <AuthShell
       title="Create your account"
-      subtitle="Sign up with Google or email to find the right business partners"
+      subtitle="Sign up with Google or email to get started with QueueFlow"
       switchText="Already have an account?"
       switchHref="/sign-in"
       switchLabel="Sign in"
