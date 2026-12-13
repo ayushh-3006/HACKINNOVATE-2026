@@ -147,6 +147,12 @@ function ClerkOrganizationRegistration() {
     };
   }, [isLoaded, userId, getToken]);
 
+  useEffect(() => {
+    if (existingMembership) {
+      router.replace("/dashboard");
+    }
+  }, [existingMembership, router]);
+
   const isMembershipPending =
     !isLoaded || (Boolean(userId && IS_BACKEND_CONFIGURED) && checkingMembership);
 
