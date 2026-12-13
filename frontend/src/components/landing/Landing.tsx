@@ -29,12 +29,12 @@ import QueueFlowAssistant from "./DealFlowAssistant";
 import { resolveLogoDestination } from "@/lib/navigation";
 import "./landing.css";
 
-const SIGN_IN_HREF = "/login";
-const SIGN_UP_HREF = "/signup";
+const SIGN_IN_HREF = "/sign-in";
+const SIGN_UP_HREF = "/sign-up";
 const DASHBOARD_HREF = "/dashboard";
 const BOOK_HREF = "/book";
 const QUEUE_HREF = "/queue";
-const TRACK_SAMPLE_HREF = "/track/A-104";
+const TRACK_SAMPLE_HREF = "/track";
 const EXPLORE_HREF = "#features";
 const WALKTHROUGH_HREF = "#walkthrough";
 const HAS_CLERK_KEY = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
@@ -712,7 +712,7 @@ function LandingContent({
                 <Link href={QUEUE_HREF}>Live Queue Display</Link>
               </li>
               <li>
-                <Link href={TRACK_SAMPLE_HREF}>Track Token (#A-104)</Link>
+                <Link href={TRACK_SAMPLE_HREF}>Track Token</Link>
               </li>
             </ul>
           </div>
@@ -744,7 +744,7 @@ function LandingContent({
                     <Link href={SIGN_UP_HREF}>Register Organization</Link>
                   </li>
                   <li>
-                    <Link href={DASHBOARD_HREF}>Staff Dashboard Preview</Link>
+                    <Link href={DASHBOARD_HREF}>Staff Dashboard</Link>
                   </li>
                 </>
               )}
