@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
-import { IS_BACKEND_CONFIGURED, apiClient } from "@/lib/api";
+import { ApiError, IS_BACKEND_CONFIGURED, apiClient } from "@/lib/api";
 import {
   mapBackendCounter,
   mapBackendTokenStatus,
@@ -9,6 +9,8 @@ import {
   type BackendCounterDto,
   type BackendCounterQueueDto,
   type BackendTokenDto,
+  type BackendTokenHistoryEventDto,
+  type BackendTokenHistoryResponseDto,
 } from "@/lib/backend-types";
 import {
   INITIAL_COUNTERS,
@@ -26,15 +28,24 @@ export interface LiveQueueSnapshot {
   counters: ServiceCounter[];
   tokens: QueueToken[];
   history: ServiceHistoryItem[];
+  queueDate: string | null;
   dataSource: QueueDataSource;
   simulationActive: boolean;
   isLoading: boolean;
+  isRefreshing: boolean;
   error: string | null;
   lastUpdatedLabel: string;
 }
 
+export interface TrackedTokenDetailsResult {
+  token: BackendTokenDto;
+  counterQueue: BackendCounterQueueDto | null;
+  history: BackendTokenHistoryEventDto[];
+  historyAccess: "unauthenticated" | "forbidden" | "granted";
+}
+
 const STORAGE_KEY = "queueflow-live-queue-tokens-v1";
-const UUID_REGEX =
+export const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Listener = () => void;
@@ -113,9 +124,11 @@ let state: LiveQueueSnapshot = IS_BACKEND_CONFIGURED
       counters: [],
       tokens: [],
       history: [],
+      queueDate: null,
       dataSource: "api",
       simulationActive: false,
       isLoading: true,
+      isRefreshing: false,
       error: null,
       lastUpdatedLabel: "Connecting...",
     }
@@ -123,16 +136,22 @@ let state: LiveQueueSnapshot = IS_BACKEND_CONFIGURED
       counters: initialDerived.counters,
       tokens: initialDerived.tokens,
       history: INITIAL_SERVICE_HISTORY,
+      queueDate: null,
       dataSource: "simulated",
       simulationActive: true,
       isLoading: false,
+      isRefreshing: false,
       error: null,
       lastUpdatedLabel: "Just now",
     };
 
+let hasLoadedOnce = !IS_BACKEND_CONFIGURED;
 let hydratedFromStorage = false;
 let subscriberCount = 0;
 let pollTimer: number | null = null;
+let inFlightFetch: Promise<void> | null = null;
+let activeAbortController: AbortController | null = null;
+let visibilityListenerAttached = false;
 
 function emit() {
   for (const listener of listeners) {
@@ -194,90 +213,237 @@ function formatNowLabel(): string {
 
 /**
  * Fetches live counters & queues from GET /api/counters + GET /api/queue/:counterId.
+ * Deduplicates concurrent polls, avoids full-screen loading flicker after initial load,
+ * and never silently falls back to mock data when API calls fail.
  */
 async function fetchLiveFromServer(): Promise<void> {
   if (!IS_BACKEND_CONFIGURED) return;
+  if (inFlightFetch) return inFlightFetch;
 
-  try {
-    const rawCounters = await apiClient.get<BackendCounterDto[]>("/api/counters");
-    const queueResults = await Promise.all(
-      rawCounters.map((c) =>
-        apiClient
-          .get<BackendCounterQueueDto>(`/api/queue/${encodeURIComponent(c.id)}`)
-          .catch(() => null)
-      )
-    );
+  const controller = new AbortController();
+  activeAbortController = controller;
 
-    const counters: ServiceCounter[] = [];
-    const tokens: QueueToken[] = [];
+  const run = (async () => {
+    setState((prev) => ({
+      ...prev,
+      isLoading: !hasLoadedOnce,
+      isRefreshing: hasLoadedOnce,
+      error: null,
+    }));
 
-    rawCounters.forEach((rawCounter, idx) => {
-      const q = queueResults[idx] ?? undefined;
-      counters.push(mapBackendCounter(rawCounter, q));
+    try {
+      const rawCounters = await apiClient.get<BackendCounterDto[]>("/api/counters", {
+        signal: controller.signal,
+      });
+      const queueResults = await Promise.all(
+        rawCounters.map((c) =>
+          apiClient.get<BackendCounterQueueDto>(`/api/queue/${encodeURIComponent(c.id)}`, {
+            signal: controller.signal,
+          })
+        )
+      );
 
-      if (!q) return;
+      if (controller.signal.aborted) return;
 
-      if (q.calledToken) {
-        tokens.push({
-          tokenId: q.calledToken.displayToken,
-          backendId: q.calledToken.id,
-          visitorName: q.calledToken.customerName,
-          serviceId: rawCounter.serviceId,
-          serviceName: q.counter.service.name,
-          lane: "walk-in",
-          status: mapBackendTokenStatus(q.calledToken.status),
-          counterId: rawCounter.id,
-          counterName: rawCounter.name,
-          position: 0,
-          estimatedWaitMins: 0,
-          issuedAt: new Date(q.calledToken.createdAt).toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-        });
-      }
+      const counters: ServiceCounter[] = [];
+      const tokens: QueueToken[] = [];
+      let queueDate: string | null = null;
 
-      q.waitingTokens.forEach((item, waitIdx) => {
-        const position = waitIdx + 1;
-        tokens.push({
-          tokenId: item.displayToken,
-          backendId: item.id,
-          visitorName: item.customerName,
-          serviceId: rawCounter.serviceId,
-          serviceName: q.counter.service.name,
-          lane: "walk-in",
-          status: mapBackendTokenStatus(item.status),
-          counterId: rawCounter.id,
-          counterName: rawCounter.name,
-          position,
-          estimatedWaitMins: position * q.counter.averageServiceMinutes,
-          issuedAt: new Date(item.createdAt).toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
+      rawCounters.forEach((rawCounter, idx) => {
+        const q = queueResults[idx];
+        if (!queueDate && q.queueDate) {
+          queueDate = q.queueDate;
+        }
+
+        const mappedCounter = mapBackendCounter(rawCounter, q);
+        mappedCounter.status =
+          rawCounter.isActive && q.counter.isActive ? "active" : "paused";
+        counters.push(mappedCounter);
+
+        if (q.calledToken) {
+          tokens.push({
+            tokenId: q.calledToken.displayToken,
+            backendId: q.calledToken.id,
+            visitorName: q.calledToken.customerName,
+            serviceId: rawCounter.serviceId,
+            serviceName: q.counter.service.name,
+            lane: "walk-in",
+            status: mapBackendTokenStatus(q.calledToken.status),
+            counterId: rawCounter.id,
+            counterName: rawCounter.name,
+            position: 0,
+            estimatedWaitMins: 0,
+            issuedAt: new Date(q.calledToken.createdAt).toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+          });
+        }
+
+        const avgMins = q.counter.averageServiceMinutes;
+        let remainingCurrentMinutes = 0;
+        if (q.calledToken) {
+          if (q.calledToken.calledAt) {
+            const elapsedMinutes = Math.max(
+              0,
+              (Date.now() - new Date(q.calledToken.calledAt).getTime()) / 60000
+            );
+            remainingCurrentMinutes = Math.max(0, Math.ceil(avgMins - elapsedMinutes));
+          } else {
+            remainingCurrentMinutes = avgMins;
+          }
+        }
+
+        q.waitingTokens.forEach((item, waitIdx) => {
+          const position = waitIdx + 1;
+          tokens.push({
+            tokenId: item.displayToken,
+            backendId: item.id,
+            visitorName: item.customerName,
+            serviceId: rawCounter.serviceId,
+            serviceName: q.counter.service.name,
+            lane: "walk-in",
+            status: mapBackendTokenStatus(item.status),
+            counterId: rawCounter.id,
+            counterName: rawCounter.name,
+            position,
+            estimatedWaitMins: remainingCurrentMinutes + waitIdx * avgMins,
+            issuedAt: new Date(item.createdAt).toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+          });
         });
       });
-    });
 
-    setState((prev) => ({
-      ...prev,
-      counters,
-      tokens,
-      dataSource: "api",
-      isLoading: false,
-      error: null,
-      lastUpdatedLabel: formatNowLabel(),
-    }));
-  } catch (err: unknown) {
-    setState((prev) => ({
-      ...prev,
-      isLoading: false,
-      error:
-        err instanceof Error
-          ? err.message
-          : "Unable to connect to the live queue server.",
-    }));
+      hasLoadedOnce = true;
+      setState((prev) => ({
+        ...prev,
+        counters,
+        tokens,
+        queueDate,
+        dataSource: "api",
+        isLoading: false,
+        isRefreshing: false,
+        error: null,
+        lastUpdatedLabel: formatNowLabel(),
+      }));
+    } catch (err: unknown) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        return;
+      }
+      hasLoadedOnce = true;
+      setState((prev) => ({
+        ...prev,
+        isLoading: false,
+        isRefreshing: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : "Unable to connect to the live queue server.",
+      }));
+    } finally {
+      if (activeAbortController === controller) {
+        activeAbortController = null;
+      }
+      inFlightFetch = null;
+    }
+  })();
+
+  inFlightFetch = run;
+  return run;
+}
+
+async function resolveTokenUuid(
+  rawInput: string,
+  signal?: AbortSignal
+): Promise<string> {
+  const cleaned = decodeURIComponent(rawInput).trim().replace(/^#/, "");
+  if (UUID_REGEX.test(cleaned)) {
+    return cleaned;
   }
+
+  // If user searched by displayToken (e.g. C1-001), look through active counter queues
+  const normalizedDisplay = cleaned.toUpperCase();
+  const counters = await apiClient.get<BackendCounterDto[]>("/api/counters", { signal });
+  const queues = await Promise.all(
+    counters.map((c) =>
+      apiClient
+        .get<BackendCounterQueueDto>(`/api/queue/${encodeURIComponent(c.id)}`, { signal })
+        .catch(() => null)
+    )
+  );
+
+  for (const queue of queues) {
+    if (!queue) continue;
+    if (queue.calledToken?.displayToken.toUpperCase() === normalizedDisplay) {
+      return queue.calledToken.id;
+    }
+    const foundWaiting = queue.waitingTokens.find(
+      (item) => item.displayToken.toUpperCase() === normalizedDisplay
+    );
+    if (foundWaiting) {
+      return foundWaiting.id;
+    }
+  }
+
+  throw new ApiError(
+    `Could not find an active token matching "${cleaned}". Enter the full Token UUID from your booking confirmation.`,
+    404,
+    "TOKEN_NOT_FOUND"
+  );
+}
+
+/**
+ * Fetches live token status, queue position, and estimated wait from GET /api/tokens/:id
+ * (public) and optional chronological TokenEvent history from GET /api/tokens/:id/history
+ * when an authenticated staff token is provided.
+ */
+export async function fetchTrackedTokenDetails(
+  rawTokenId: string,
+  authToken?: string | null,
+  signal?: AbortSignal
+): Promise<TrackedTokenDetailsResult> {
+  const uuid = await resolveTokenUuid(rawTokenId, signal);
+
+  const token = await apiClient.get<BackendTokenDto>(
+    `/api/tokens/${encodeURIComponent(uuid)}`,
+    { signal }
+  );
+
+  const counterQueue = await apiClient
+    .get<BackendCounterQueueDto>(`/api/queue/${encodeURIComponent(token.counter.id)}`, {
+      signal,
+    })
+    .catch(() => null);
+
+  let history: BackendTokenHistoryEventDto[] = [];
+  let historyAccess: TrackedTokenDetailsResult["historyAccess"] = authToken
+    ? "granted"
+    : "unauthenticated";
+
+  if (authToken) {
+    try {
+      const historyRes = await apiClient.get<BackendTokenHistoryResponseDto>(
+        `/api/tokens/${encodeURIComponent(uuid)}/history`,
+        { token: authToken, signal }
+      );
+      history = historyRes.history;
+      historyAccess = "granted";
+    } catch (err: unknown) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        throw err;
+      }
+      historyAccess = "forbidden";
+    }
+  }
+
+  return {
+    token,
+    counterQueue,
+    history,
+    historyAccess,
+  };
 }
 
 export async function fetchTrackedTokenFromServer(
@@ -363,16 +529,15 @@ export function toggleSimulation(): void {
 
 export async function refreshLiveQueue(): Promise<void> {
   if (IS_BACKEND_CONFIGURED) {
-    setState((prev) => ({ ...prev, isLoading: true, error: null }));
     await fetchLiveFromServer();
     return;
   }
 
-  setState((prev) => ({ ...prev, isLoading: true, error: null }));
+  setState((prev) => ({ ...prev, isRefreshing: true, error: null }));
   await new Promise((resolve) => setTimeout(resolve, 350));
   setState((prev) => ({
     ...prev,
-    isLoading: false,
+    isRefreshing: false,
     lastUpdatedLabel: formatNowLabel(),
   }));
 }
@@ -416,13 +581,31 @@ export async function cancelCustomerToken(tokenId: string): Promise<void> {
   });
 }
 
+function handleVisibilityChange() {
+  if (
+    IS_BACKEND_CONFIGURED &&
+    subscriberCount > 0 &&
+    typeof document !== "undefined" &&
+    document.visibilityState === "visible"
+  ) {
+    void fetchLiveFromServer();
+  }
+}
+
 function ensurePollingStarted() {
   if (typeof window === "undefined" || pollTimer !== null) return;
   hydrateSessionTokens();
 
   if (IS_BACKEND_CONFIGURED) {
+    if (!visibilityListenerAttached && typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", handleVisibilityChange);
+      visibilityListenerAttached = true;
+    }
     void fetchLiveFromServer();
     pollTimer = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        return;
+      }
       void fetchLiveFromServer();
     }, 8000);
   } else {
@@ -435,9 +618,19 @@ function ensurePollingStarted() {
 }
 
 function maybeStopPolling() {
-  if (subscriberCount === 0 && pollTimer !== null && typeof window !== "undefined") {
-    window.clearInterval(pollTimer);
-    pollTimer = null;
+  if (subscriberCount === 0 && typeof window !== "undefined") {
+    if (pollTimer !== null) {
+      window.clearInterval(pollTimer);
+      pollTimer = null;
+    }
+    if (activeAbortController) {
+      activeAbortController.abort();
+      activeAbortController = null;
+    }
+    if (visibilityListenerAttached && typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      visibilityListenerAttached = false;
+    }
   }
 }
 

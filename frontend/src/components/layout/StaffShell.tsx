@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { SignOutButton, UserButton } from "@clerk/nextjs";
 import {
-  CalendarClock,
   ExternalLink,
   LayoutDashboard,
   LogOut,
@@ -16,7 +15,7 @@ import WorkspaceShell, { type WorkspaceNavItem } from "./WorkspaceShell";
 import { ORGANIZATION_INFO } from "@/lib/queue-mock";
 import { DEFAULT_STAFF_PROFILE, type StaffProfileInfo } from "@/lib/staff-queue-service";
 
-export type StaffSection = "overview" | "tokens" | "counters" | "appointments";
+export type StaffSection = "overview" | "tokens" | "counters";
 
 const HAS_CLERK_KEY = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
 
@@ -44,7 +43,7 @@ export default function StaffShell({
     },
     {
       key: "tokens",
-      label: "Current Queue",
+      label: "Recent Tokens",
       icon: Ticket,
       badge: waitingCount,
       onClick: () => onSelectSection("tokens"),
@@ -55,12 +54,6 @@ export default function StaffShell({
       icon: MonitorCheck,
       badge: activeCountersCount,
       onClick: () => onSelectSection("counters"),
-    },
-    {
-      key: "appointments",
-      label: "Appointments",
-      icon: CalendarClock,
-      onClick: () => onSelectSection("appointments"),
     },
   ];
 
@@ -147,7 +140,7 @@ export default function StaffShell({
             </>
           ) : (
             <Link
-              href="/login"
+              href="/sign-in"
               className="hidden items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-white/85 transition hover:bg-white/10 sm:inline-flex"
             >
               <LogOut size={13} /> Sign out
@@ -176,12 +169,23 @@ export default function StaffShell({
             >
               <Tv size={13} /> Public Queue
             </Link>
-            <Link
-              href="/login"
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-xs font-medium text-white/85"
-            >
-              <LogOut size={13} /> Sign out
-            </Link>
+            {HAS_CLERK_KEY ? (
+              <SignOutButton redirectUrl="/">
+                <button
+                  type="button"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-xs font-medium text-white/85"
+                >
+                  <LogOut size={13} /> Sign out
+                </button>
+              </SignOutButton>
+            ) : (
+              <Link
+                href="/sign-in"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-xs font-medium text-white/85"
+              >
+                <LogOut size={13} /> Sign out
+              </Link>
+            )}
           </div>
         </div>
       }

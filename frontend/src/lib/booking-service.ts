@@ -3,6 +3,7 @@ import {
   mapBackendCounter,
   mapBackendService,
   type BackendCounterDto,
+  type BackendCounterQueueDto,
   type BackendServiceDto,
   type BackendTokenDto,
 } from "@/lib/backend-types";
@@ -29,6 +30,11 @@ export interface BookingOptionsData {
   dataSource: "mock" | "api";
 }
 
+export interface ServiceCountersResult {
+  service: ServiceCategory;
+  counters: ServiceCounter[];
+}
+
 export interface CreateBookingRequest {
   serviceId: string;
   counterId: string;
@@ -42,12 +48,13 @@ export interface CreateBookingRequest {
 
 export interface BookingConfirmation {
   tokenNumber: string;
+  numericTokenNumber?: number;
   backendTokenId?: string;
   serviceName: string;
   counterName: string;
   desk: string;
-  queuePosition: number;
-  estimatedWaitMins: number;
+  queuePosition: number | null;
+  estimatedWaitMins: number | null;
   bookingStatus: "Confirmed · Waiting" | "Appointment Confirmed";
   appointmentPreference: AppointmentPreference;
   preferredSlotTime?: string;
@@ -58,8 +65,7 @@ export interface BookingConfirmation {
 }
 
 /**
- * Loads available services and counters from GET /api/services & GET /api/counters
- * when NEXT_PUBLIC_API_URL is configured; otherwise returns mock data.
+ * Loads available active services and counters from GET /api/services & GET /api/counters.
  */
 export async function fetchBookingOptions(): Promise<BookingOptionsData> {
   if (IS_BACKEND_CONFIGURED) {
@@ -87,9 +93,48 @@ export async function fetchBookingOptions(): Promise<BookingOptionsData> {
 }
 
 /**
- * Submits POST /api/tokens when NEXT_PUBLIC_API_URL is configured:
- * { customerName, customerPhone, serviceId, counterId }.
- * Never generates fake success responses when an API request fails.
+ * Loads details for a selected service (GET /api/services/:id) and its counters
+ * (GET /api/services/:serviceId/counters), enriched with live queue waiting counts.
+ */
+export async function fetchServiceCounters(
+  serviceId: string
+): Promise<ServiceCountersResult> {
+  if (IS_BACKEND_CONFIGURED) {
+    const [rawService, rawCounters] = await Promise.all([
+      apiClient.get<BackendServiceDto>(`/api/services/${encodeURIComponent(serviceId)}`),
+      apiClient.get<BackendCounterDto[]>(
+        `/api/services/${encodeURIComponent(serviceId)}/counters`
+      ),
+    ]);
+
+    const queueSnapshots = await Promise.all(
+      rawCounters.map((counter) =>
+        apiClient
+          .get<BackendCounterQueueDto>(`/api/queue/${encodeURIComponent(counter.id)}`)
+          .catch(() => null)
+      )
+    );
+
+    const counters = rawCounters.map((counter, idx) =>
+      mapBackendCounter(counter, queueSnapshots[idx] ?? undefined)
+    );
+
+    return {
+      service: mapBackendService(rawService, rawCounters),
+      counters,
+    };
+  }
+
+  const service = SERVICES.find((s) => s.id === serviceId) ?? SERVICES[0];
+  const counters = INITIAL_COUNTERS.filter(
+    (c) => c.serviceId === service.id || service.activeCounters.includes(c.name)
+  );
+  return { service, counters };
+}
+
+/**
+ * Submits POST /api/tokens ({ customerName, customerPhone, serviceId, counterId })
+ * and fetches live position & wait time from GET /api/tokens/:id.
  */
 export async function submitBooking(
   payload: CreateBookingRequest
@@ -102,23 +147,23 @@ export async function submitBooking(
       counterId: payload.counterId,
     });
 
-    const trackedDetails = await apiClient
-      .get<BackendTokenDto>(`/api/tokens/${encodeURIComponent(created.id)}`)
-      .catch(() => created);
+    const trackedDetails = await apiClient.get<BackendTokenDto>(
+      `/api/tokens/${encodeURIComponent(created.id)}`
+    );
 
     return {
       tokenNumber: created.displayToken,
+      numericTokenNumber: created.tokenNumber,
       backendTokenId: created.id,
-      serviceName: created.service.name,
-      counterName: created.counter.name,
-      desk: `Counter #${created.counter.counterNumber}`,
-      queuePosition: trackedDetails.queuePosition ?? 1,
-      estimatedWaitMins:
-        trackedDetails.estimatedWaitMinutes ?? created.counter.averageServiceMinutes,
+      serviceName: trackedDetails.service.name,
+      counterName: trackedDetails.counter.name,
+      desk: `Counter #${trackedDetails.counter.counterNumber}`,
+      queuePosition: trackedDetails.queuePosition ?? null,
+      estimatedWaitMins: trackedDetails.estimatedWaitMinutes ?? null,
       bookingStatus: "Confirmed · Waiting",
       appointmentPreference: "walk-in",
       trackingUrl: `/track/${created.id}`,
-      fullName: created.customerName,
+      fullName: trackedDetails.customerName,
       mobileNumber: payload.mobileNumber,
       issuedAt: new Date(created.createdAt).toLocaleTimeString([], {
         hour: "2-digit",
