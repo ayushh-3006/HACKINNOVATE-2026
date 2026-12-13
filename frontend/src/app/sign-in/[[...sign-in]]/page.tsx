@@ -3,6 +3,7 @@ import { SignIn } from "@clerk/nextjs";
 import { dark } from "@clerk/themes";
 import AuthShell, { clerkAppearance } from "@/components/auth/AuthShell";
 import UiAuthForm from "@/components/auth/UiAuthForm";
+import { isValidClerkPublishableKey } from "@/lib/clerk-config";
 
 function SignInFallback() {
   return (
@@ -29,7 +30,7 @@ export default function SignInPage() {
       switchHref="/sign-up"
       switchLabel="Register organization"
     >
-      {publishableKey ? (
+      {isValidClerkPublishableKey(publishableKey) ? (
         <Suspense fallback={<SignInFallback />}>
           <SignIn
             fallbackRedirectUrl="/dashboard"

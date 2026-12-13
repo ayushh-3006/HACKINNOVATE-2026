@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import ProductMock from "./ProductMock";
 import QueueFlowAssistant from "./DealFlowAssistant";
+import { isValidClerkPublishableKey } from "@/lib/clerk-config";
 import { resolveLogoDestination } from "@/lib/navigation";
 import "./landing.css";
 
@@ -36,7 +37,9 @@ const QUEUE_HREF = "/queue";
 const TRACK_SAMPLE_HREF = "/track";
 const EXPLORE_HREF = "#features";
 const WALKTHROUGH_HREF = "#walkthrough";
-const HAS_CLERK_KEY = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
+const HAS_CLERK_KEY = isValidClerkPublishableKey(
+  process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+);
 const COPYRIGHT_YEAR = 2026;
 
 type Visual =

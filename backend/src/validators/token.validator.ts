@@ -13,10 +13,16 @@ export const cancelTokenBodySchema = z
   .object({
     customerPhone: z
       .string()
-      .trim()
-      .transform((val) => val.replace(/[\s-]/g, ""))
-      .refine((val) => INDIAN_PHONE_REGEX.test(val), {
-        message: "Customer phone must be a valid Indian mobile number",
+      .transform((val, ctx) => {
+        const parsed = parseIndianMobile(val);
+        if (!parsed) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: INDIAN_MOBILE_ERROR,
+          });
+          return z.NEVER;
+        }
+        return parsed;
       })
       .optional(),
   })

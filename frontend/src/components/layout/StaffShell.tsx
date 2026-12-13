@@ -13,11 +13,14 @@ import {
   Tv,
 } from "lucide-react";
 import WorkspaceShell, { type WorkspaceNavItem } from "./WorkspaceShell";
+import { isValidClerkPublishableKey } from "@/lib/clerk-config";
 import { getInitials, type StaffProfileInfo } from "@/lib/staff-queue-service";
 
 export type StaffSection = "overview" | "tokens" | "counters" | "setup";
 
-const HAS_CLERK_KEY = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
+const HAS_CLERK_KEY = isValidClerkPublishableKey(
+  process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+);
 
 export default function StaffShell({
   activeSection,

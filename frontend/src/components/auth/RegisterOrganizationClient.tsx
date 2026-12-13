@@ -19,6 +19,7 @@ import {
 import PublicShell from "@/components/layout/PublicShell";
 import { StateNotice, SurfaceCard } from "@/components/ui/QueuePrimitives";
 import { ApiError, IS_BACKEND_CONFIGURED, apiClient } from "@/lib/api";
+import { isValidClerkPublishableKey } from "@/lib/clerk-config";
 import {
   BUSINESS_TYPE_LABELS,
   BUSINESS_TYPE_OPTIONS,
@@ -31,17 +32,29 @@ import {
 } from "@/lib/organization-service";
 import { INDIAN_MOBILE_ERROR, parseIndianMobile } from "@/lib/phone";
 
-const HAS_CLERK_KEY = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
+const HAS_CLERK_KEY = isValidClerkPublishableKey(
+  process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+);
 const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-export default function RegisterOrganizationClient() {
-  if (!HAS_CLERK_KEY) {
+export default function RegisterOrganizationClient({
+  serverClerkConfigured = HAS_CLERK_KEY,
+  missingClerkKeys = [],
+}: {
+  serverClerkConfigured?: boolean;
+  missingClerkKeys?: string[];
+} = {}) {
+  if (!HAS_CLERK_KEY || !serverClerkConfigured) {
+    const missingDesc =
+      missingClerkKeys.length > 0
+        ? `Missing or placeholder Clerk environment variable(s): ${missingClerkKeys.join(", ")}.`
+        : "Set NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY and CLERK_SECRET_KEY in frontend/.env.local (or deployment environment settings) and restart Next.js.";
     return (
       <PublicShell>
         <StateNotice
           kind="error"
           title="Clerk authentication is not configured"
-          message="Set NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY in frontend/.env.local to register an organization."
+          message={`${missingDesc} Organization registration requires verified Clerk authentication.`}
           action={
             <Link
               href="/"

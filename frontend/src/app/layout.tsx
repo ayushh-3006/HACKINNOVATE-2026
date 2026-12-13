@@ -1,6 +1,7 @@
 import { ClerkProvider } from "@clerk/nextjs";
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { isValidClerkPublishableKey } from "@/lib/clerk-config";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -20,7 +21,7 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
-  const clerkPublishableKey = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
+  const clerkPublishableKey = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY?.trim();
 
   const content = (
     <html
@@ -31,7 +32,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     </html>
   );
 
-  if (!clerkPublishableKey) {
+  if (!isValidClerkPublishableKey(clerkPublishableKey)) {
     return content;
   }
 

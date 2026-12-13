@@ -4,9 +4,12 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { useAuth } from "@clerk/nextjs";
 import { Ticket } from "lucide-react";
+import { isValidClerkPublishableKey } from "@/lib/clerk-config";
 import { resolveLogoDestination } from "@/lib/navigation";
 
-const HAS_CLERK_KEY = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
+const HAS_CLERK_KEY = isValidClerkPublishableKey(
+  process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+);
 
 interface BrandLogoProps {
   /** Explicit destination override (e.g. "/demo" in DemoWorkspace or "/dashboard" in AuthenticatedShell). */

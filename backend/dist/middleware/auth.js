@@ -10,7 +10,22 @@ const express_1 = require("@clerk/express");
 const database_js_1 = require("../config/database.js");
 const env_js_1 = require("../config/env.js");
 const AppError_js_1 = require("../utils/AppError.js");
-const isClerkEnvPresent = Boolean(env_js_1.env.CLERK_SECRET_KEY && env_js_1.env.CLERK_PUBLISHABLE_KEY);
+function isValidClerkPublishableKey(key) {
+    const trimmed = key?.trim() ?? "";
+    return (Boolean(trimmed) &&
+        !trimmed.includes("your_publishable_key") &&
+        !trimmed.includes("placeholder") &&
+        (trimmed.startsWith("pk_test_") || trimmed.startsWith("pk_live_")));
+}
+function isValidClerkSecretKey(key) {
+    const trimmed = key?.trim() ?? "";
+    return (Boolean(trimmed) &&
+        !trimmed.includes("your_secret_key") &&
+        !trimmed.includes("placeholder") &&
+        (trimmed.startsWith("sk_test_") || trimmed.startsWith("sk_live_")));
+}
+const isClerkEnvPresent = isValidClerkPublishableKey(env_js_1.env.CLERK_PUBLISHABLE_KEY) &&
+    isValidClerkSecretKey(env_js_1.env.CLERK_SECRET_KEY);
 const clerkExpressMiddleware = isClerkEnvPresent
     ? (0, express_1.clerkMiddleware)({
         secretKey: env_js_1.env.CLERK_SECRET_KEY,
@@ -39,7 +54,8 @@ const AUTH_STAFF_SELECT = {
 };
 exports.authAdapter = {
     isConfigured() {
-        return Boolean(env_js_1.env.CLERK_SECRET_KEY && env_js_1.env.CLERK_PUBLISHABLE_KEY);
+        return (isValidClerkPublishableKey(env_js_1.env.CLERK_PUBLISHABLE_KEY) &&
+            isValidClerkSecretKey(env_js_1.env.CLERK_SECRET_KEY));
     },
     getUserId(req) {
         try {

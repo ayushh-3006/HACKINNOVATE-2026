@@ -32,7 +32,29 @@ declare global {
   }
 }
 
-const isClerkEnvPresent = Boolean(env.CLERK_SECRET_KEY && env.CLERK_PUBLISHABLE_KEY);
+function isValidClerkPublishableKey(key?: string): boolean {
+  const trimmed = key?.trim() ?? "";
+  return (
+    Boolean(trimmed) &&
+    !trimmed.includes("your_publishable_key") &&
+    !trimmed.includes("placeholder") &&
+    (trimmed.startsWith("pk_test_") || trimmed.startsWith("pk_live_"))
+  );
+}
+
+function isValidClerkSecretKey(key?: string): boolean {
+  const trimmed = key?.trim() ?? "";
+  return (
+    Boolean(trimmed) &&
+    !trimmed.includes("your_secret_key") &&
+    !trimmed.includes("placeholder") &&
+    (trimmed.startsWith("sk_test_") || trimmed.startsWith("sk_live_"))
+  );
+}
+
+const isClerkEnvPresent =
+  isValidClerkPublishableKey(env.CLERK_PUBLISHABLE_KEY) &&
+  isValidClerkSecretKey(env.CLERK_SECRET_KEY);
 
 const clerkExpressMiddleware = isClerkEnvPresent
   ? clerkMiddleware({
@@ -64,7 +86,10 @@ const AUTH_STAFF_SELECT = {
 
 export const authAdapter = {
   isConfigured(): boolean {
-    return Boolean(env.CLERK_SECRET_KEY && env.CLERK_PUBLISHABLE_KEY);
+    return (
+      isValidClerkPublishableKey(env.CLERK_PUBLISHABLE_KEY) &&
+      isValidClerkSecretKey(env.CLERK_SECRET_KEY)
+    );
   },
   getUserId(req: Request): string | null {
     try {

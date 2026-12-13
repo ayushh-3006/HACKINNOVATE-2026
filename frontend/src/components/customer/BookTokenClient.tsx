@@ -47,8 +47,6 @@ interface FieldErrors {
   preferredSlotTime?: string;
 }
 
-const INDIAN_PHONE_REGEX = /^(?:\+91|91|0)?[6-9]\d{9}$/;
-
 function maskPhoneNumber(phone: string): string {
   const trimmed = phone.trim();
   if (trimmed.length <= 4) return "••••";
