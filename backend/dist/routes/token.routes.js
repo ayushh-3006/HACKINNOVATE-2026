@@ -1,0 +1,13 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const express_1 = require("express");
+const token_controller_js_1 = require("../controllers/token.controller.js");
+const auth_js_1 = require("../middleware/auth.js");
+const validate_js_1 = require("../middleware/validate.js");
+const token_validator_js_1 = require("../validators/token.validator.js");
+const tokenRouter = (0, express_1.Router)();
+tokenRouter.post("/", (0, validate_js_1.validateRequest)({ body: token_validator_js_1.createTokenSchema }), token_controller_js_1.createTokenController);
+tokenRouter.get("/:id", (0, validate_js_1.validateRequest)({ params: token_validator_js_1.tokenIdParamSchema }), token_controller_js_1.getTokenByIdController);
+tokenRouter.post("/:id/complete", auth_js_1.requireAuthenticated, (0, validate_js_1.validateRequest)({ params: token_validator_js_1.tokenIdParamSchema }), token_controller_js_1.completeTokenController);
+tokenRouter.post("/:id/skip", auth_js_1.requireAuthenticated, (0, validate_js_1.validateRequest)({ params: token_validator_js_1.tokenIdParamSchema }), token_controller_js_1.skipTokenController);
+exports.default = tokenRouter;
