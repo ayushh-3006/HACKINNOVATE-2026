@@ -3,11 +3,14 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.callNextToken = callNextToken;
 exports.completeToken = completeToken;
 exports.skipToken = skipToken;
+exports.cancelToken = cancelToken;
 exports.getCounterQueue = getCounterQueue;
+const node_crypto_1 = require("node:crypto");
 const client_1 = require("@prisma/client");
 const database_js_1 = require("../config/database.js");
 const AppError_js_1 = require("../utils/AppError.js");
 const queueDate_js_1 = require("../utils/queueDate.js");
+const token_validator_js_1 = require("../validators/token.validator.js");
 const organization_service_js_1 = require("./organization.service.js");
 const token_service_js_1 = require("./token.service.js");
 const QUEUE_TOKEN_SELECT = {
@@ -19,6 +22,59 @@ const QUEUE_TOKEN_SELECT = {
     calledAt: true,
     createdAt: true,
 };
+function phonesMatch(storedPhone, providedPhone) {
+    const a = Buffer.from((0, token_validator_js_1.normalizeIndianPhoneDigits)(storedPhone), "utf8");
+    const b = Buffer.from((0, token_validator_js_1.normalizeIndianPhoneDigits)(providedPhone), "utf8");
+    if (a.length === 0 || a.length !== b.length) {
+        return false;
+    }
+    return (0, node_crypto_1.timingSafeEqual)(a, b);
+}
+function computeRemainingCurrentMinutes(calledToken, averageServiceMinutes) {
+    if (!calledToken)
+        return 0;
+    if (!calledToken.calledAt)
+        return averageServiceMinutes;
+    const elapsedMinutes = Math.max(0, (Date.now() - calledToken.calledAt.getTime()) / 60000);
+    return Math.max(0, Math.ceil(averageServiceMinutes - elapsedMinutes));
+}
+async function fetchCounterQueueSnapshot(db, organizationId, counterId, queueDateStr, averageServiceMinutes) {
+    const queueDate = (0, queueDate_js_1.toQueueDateObject)(queueDateStr);
+    const [calledToken, rawWaitingTokens] = await Promise.all([
+        db.token.findFirst({
+            where: {
+                organizationId,
+                counterId,
+                queueDate,
+                status: "CALLED",
+            },
+            select: QUEUE_TOKEN_SELECT,
+        }),
+        db.token.findMany({
+            where: {
+                organizationId,
+                counterId,
+                queueDate,
+                status: "WAITING",
+            },
+            orderBy: [{ createdAt: "asc" }, { tokenNumber: "asc" }],
+            select: QUEUE_TOKEN_SELECT,
+        }),
+    ]);
+    const remainingCurrentMinutes = computeRemainingCurrentMinutes(calledToken, averageServiceMinutes);
+    const waitingTokens = rawWaitingTokens.map((item, idx) => ({
+        ...item,
+        queuePosition: idx + 1,
+        estimatedWaitMinutes: remainingCurrentMinutes + idx * averageServiceMinutes,
+    }));
+    return {
+        queueDate: queueDateStr,
+        counterId,
+        calledToken,
+        totalWaiting: waitingTokens.length,
+        waitingTokens,
+    };
+}
 function assertCounterAuthorization(actor, counter) {
     if (counter.organizationId !== actor.organizationId) {
         throw new AppError_js_1.AppError("Access denied for this organization resource", 403, "ORGANIZATION_ACCESS_DENIED");
@@ -180,7 +236,7 @@ async function skipToken(tokenId, actor) {
     const prisma = (0, database_js_1.getPrismaClient)();
     return prisma.$transaction(async (tx) => {
         const lockedTokens = await tx.$queryRaw `
-        SELECT "id", "organizationId", "status", "counterId"
+        SELECT "id", "organizationId", "status", "counterId", "customerPhone", "queueDate"
         FROM "Token"
         WHERE "id" = ${tokenId}
         FOR UPDATE
@@ -194,21 +250,27 @@ async function skipToken(tokenId, actor) {
         }
         const counter = await tx.counter.findUnique({
             where: { id: existing.counterId },
-            select: { id: true, organizationId: true, assignedStaffId: true, isActive: true },
+            select: {
+                id: true,
+                organizationId: true,
+                assignedStaffId: true,
+                averageServiceMinutes: true,
+                isActive: true,
+            },
         });
         if (!counter) {
             throw new AppError_js_1.AppError("Counter not found", 404, "COUNTER_NOT_FOUND");
         }
         assertCounterAuthorization(actor, counter);
-        if (existing.status !== "CALLED") {
-            throw new AppError_js_1.AppError(`Cannot skip token with status ${existing.status}; only CALLED tokens can be skipped`, 409, "INVALID_STATUS_TRANSITION");
+        if (existing.status !== "WAITING" && existing.status !== "CALLED") {
+            throw new AppError_js_1.AppError(`Cannot skip token with status ${existing.status}; only WAITING or CALLED tokens can be skipped`, 409, "INVALID_STATUS_TRANSITION");
         }
         const updated = await tx.token.updateMany({
             where: {
                 id: tokenId,
                 organizationId: actor.organizationId,
                 counterId: counter.id,
-                status: "CALLED",
+                status: existing.status,
             },
             data: {
                 status: "SKIPPED",
@@ -220,18 +282,115 @@ async function skipToken(tokenId, actor) {
         await tx.tokenEvent.create({
             data: {
                 tokenId,
-                previousStatus: "CALLED",
+                previousStatus: existing.status,
                 newStatus: "SKIPPED",
                 changedByStaffId: actor.id,
             },
         });
-        const token = await tx.token.findUniqueOrThrow({
-            where: { id: tokenId },
-            select: token_service_js_1.PUBLIC_TOKEN_SELECT,
-        });
+        const [token, updatedQueue] = await Promise.all([
+            tx.token.findUniqueOrThrow({
+                where: { id: tokenId },
+                select: token_service_js_1.PUBLIC_TOKEN_SELECT,
+            }),
+            fetchCounterQueueSnapshot(tx, existing.organizationId, counter.id, (0, queueDate_js_1.formatQueueDate)(existing.queueDate), counter.averageServiceMinutes),
+        ]);
         return {
             ...token,
             queueDate: (0, queueDate_js_1.formatQueueDate)(token.queueDate),
+            queuePosition: null,
+            estimatedWaitMinutes: null,
+            updatedQueue,
+        };
+    }, { maxWait: 10000, timeout: 15000 });
+}
+/**
+ * Cancels an eligible token inside a row-locked transaction, records a TokenEvent,
+ * and returns the updated token + recalculated counter queue snapshot.
+ */
+async function cancelToken(tokenId, options) {
+    const prisma = (0, database_js_1.getPrismaClient)();
+    return prisma.$transaction(async (tx) => {
+        const lockedTokens = await tx.$queryRaw `
+        SELECT "id", "organizationId", "status", "counterId", "customerPhone", "queueDate"
+        FROM "Token"
+        WHERE "id" = ${tokenId}
+        FOR UPDATE
+      `;
+        const existing = lockedTokens[0];
+        if (!existing) {
+            throw new AppError_js_1.AppError("Token not found", 404, "TOKEN_NOT_FOUND");
+        }
+        const counter = await tx.counter.findUnique({
+            where: { id: existing.counterId },
+            select: {
+                id: true,
+                organizationId: true,
+                assignedStaffId: true,
+                averageServiceMinutes: true,
+                isActive: true,
+            },
+        });
+        if (!counter) {
+            throw new AppError_js_1.AppError("Counter not found", 404, "COUNTER_NOT_FOUND");
+        }
+        if (options.actor) {
+            if (existing.organizationId !== options.actor.organizationId) {
+                throw new AppError_js_1.AppError("Access denied for this organization resource", 403, "ORGANIZATION_ACCESS_DENIED");
+            }
+            assertCounterAuthorization(options.actor, counter);
+            if (existing.status !== "WAITING" && existing.status !== "CALLED") {
+                throw new AppError_js_1.AppError(`Cannot cancel token with status ${existing.status}; only WAITING or CALLED tokens can be cancelled`, 409, "INVALID_STATUS_TRANSITION");
+            }
+        }
+        else {
+            if (!options.customerPhone) {
+                throw new AppError_js_1.AppError("Authentication or booking mobile number verification is required to cancel this token", 401, "CUSTOMER_VERIFICATION_REQUIRED");
+            }
+            if (!phonesMatch(existing.customerPhone, options.customerPhone)) {
+                throw new AppError_js_1.AppError("Mobile number does not match the booking phone number for this token", 403, "TOKEN_OWNERSHIP_VERIFICATION_FAILED");
+            }
+            if (existing.status === "CALLED") {
+                throw new AppError_js_1.AppError("This token has already been called to the counter. Please inform counter staff if you need to cancel.", 409, "TOKEN_ALREADY_CALLED");
+            }
+            if (existing.status !== "WAITING") {
+                throw new AppError_js_1.AppError(`Cannot cancel token with status ${existing.status}; only WAITING tokens can be cancelled`, 409, "INVALID_STATUS_TRANSITION");
+            }
+        }
+        const updated = await tx.token.updateMany({
+            where: {
+                id: tokenId,
+                organizationId: existing.organizationId,
+                counterId: counter.id,
+                status: existing.status,
+            },
+            data: {
+                status: "CANCELLED",
+            },
+        });
+        if (updated.count !== 1) {
+            throw new AppError_js_1.AppError("Token state changed concurrently", 409, "CONCURRENT_MODIFICATION");
+        }
+        await tx.tokenEvent.create({
+            data: {
+                tokenId,
+                previousStatus: existing.status,
+                newStatus: "CANCELLED",
+                changedByStaffId: options.actor?.id ?? null,
+            },
+        });
+        const [token, updatedQueue] = await Promise.all([
+            tx.token.findUniqueOrThrow({
+                where: { id: tokenId },
+                select: token_service_js_1.PUBLIC_TOKEN_SELECT,
+            }),
+            fetchCounterQueueSnapshot(tx, existing.organizationId, counter.id, (0, queueDate_js_1.formatQueueDate)(existing.queueDate), counter.averageServiceMinutes),
+        ]);
+        return {
+            ...token,
+            queueDate: (0, queueDate_js_1.formatQueueDate)(token.queueDate),
+            queuePosition: null,
+            estimatedWaitMinutes: null,
+            updatedQueue,
         };
     }, { maxWait: 10000, timeout: 15000 });
 }
@@ -239,7 +398,6 @@ async function getCounterQueue(counterId, options) {
     const prisma = (0, database_js_1.getPrismaClient)();
     const org = options?.filter ? await (0, organization_service_js_1.resolveActiveOrganization)(options.filter) : null;
     const queueDateStr = options?.queueDateOverride ?? (0, queueDate_js_1.getIndiaQueueDateString)();
-    const queueDate = (0, queueDate_js_1.toQueueDateObject)(queueDateStr);
     const counter = await prisma.counter.findFirst({
         where: {
             id: counterId,
@@ -273,32 +431,12 @@ async function getCounterQueue(counterId, options) {
     if (!counter) {
         throw new AppError_js_1.AppError("Counter not found", 404, "COUNTER_NOT_FOUND");
     }
-    const [calledToken, waitingTokens] = await Promise.all([
-        prisma.token.findFirst({
-            where: {
-                organizationId: counter.organizationId,
-                counterId,
-                queueDate,
-                status: "CALLED",
-            },
-            select: QUEUE_TOKEN_SELECT,
-        }),
-        prisma.token.findMany({
-            where: {
-                organizationId: counter.organizationId,
-                counterId,
-                queueDate,
-                status: "WAITING",
-            },
-            orderBy: [{ createdAt: "asc" }, { tokenNumber: "asc" }],
-            select: QUEUE_TOKEN_SELECT,
-        }),
-    ]);
+    const snapshot = await fetchCounterQueueSnapshot(prisma, counter.organizationId, counterId, queueDateStr, counter.averageServiceMinutes);
     return {
-        queueDate: queueDateStr,
+        queueDate: snapshot.queueDate,
         counter,
-        calledToken,
-        totalWaiting: waitingTokens.length,
-        waitingTokens,
+        calledToken: snapshot.calledToken,
+        totalWaiting: snapshot.totalWaiting,
+        waitingTokens: snapshot.waitingTokens,
     };
 }

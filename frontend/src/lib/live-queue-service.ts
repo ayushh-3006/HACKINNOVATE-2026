@@ -345,7 +345,7 @@ async function fetchLiveFromServer(): Promise<void> {
         }
 
         q.waitingTokens.forEach((item, waitIdx) => {
-          const position = waitIdx + 1;
+          const position = item.queuePosition ?? waitIdx + 1;
           tokens.push({
             tokenId: item.displayToken,
             backendId: item.id,
@@ -357,7 +357,8 @@ async function fetchLiveFromServer(): Promise<void> {
             counterId: rawCounter.id,
             counterName: rawCounter.name,
             position,
-            estimatedWaitMins: remainingCurrentMinutes + waitIdx * avgMins,
+            estimatedWaitMins:
+              item.estimatedWaitMinutes ?? remainingCurrentMinutes + waitIdx * avgMins,
             issuedAt: new Date(item.createdAt).toLocaleTimeString([], {
               hour: "2-digit",
               minute: "2-digit",
@@ -619,9 +620,25 @@ export function registerBookedToken(newToken: QueueToken): void {
   });
 }
 
-export async function cancelCustomerToken(tokenId: string): Promise<void> {
+export async function cancelTokenOnServer(
+  tokenId: string,
+  options?: { customerPhone?: string; authToken?: string | null }
+): Promise<BackendTokenDto> {
+  const sanitizedPhone = options?.customerPhone?.trim().replace(/[\s-]/g, "");
+  return apiClient.post<BackendTokenDto>(
+    `/api/tokens/${encodeURIComponent(tokenId)}/cancel`,
+    sanitizedPhone ? { customerPhone: sanitizedPhone } : {},
+    options?.authToken ? { token: options.authToken } : undefined
+  );
+}
+
+export async function cancelCustomerToken(
+  tokenId: string,
+  options?: { customerPhone?: string; authToken?: string | null }
+): Promise<void> {
   if (IS_BACKEND_CONFIGURED) {
-    throw new Error("Token cancellation endpoint is not available in the backend API.");
+    await cancelTokenOnServer(tokenId, options);
+    return;
   }
 
   const normalized = normalizeTokenId(tokenId);

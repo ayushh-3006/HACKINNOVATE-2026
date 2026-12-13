@@ -20,9 +20,16 @@ const publicTokenReadRateLimiter = (0, rateLimit_js_1.createRateLimiter)({
     maxRequests: 180,
     message: "Too many token status requests right now. Please slow down polling and try again.",
 });
+const tokenCancelRateLimiter = (0, rateLimit_js_1.createRateLimiter)({
+    keyPrefix: "token-cancel",
+    windowMs: 10 * 60 * 1000,
+    maxRequests: 15,
+    message: "Too many token cancellation attempts. Please wait a few minutes and try again.",
+});
 tokenRouter.post("/", tokenBookingRateLimiter, (0, validate_js_1.validateRequest)({ body: token_validator_js_1.createTokenSchema }), token_controller_js_1.createTokenController);
 tokenRouter.get("/:id/history", auth_js_1.requireStaff, (0, validate_js_1.validateRequest)({ params: token_validator_js_1.tokenIdParamSchema }), token_controller_js_1.getTokenHistoryController);
 tokenRouter.get("/:id", publicTokenReadRateLimiter, (0, validate_js_1.validateRequest)({ params: token_validator_js_1.tokenIdParamSchema, query: service_validator_js_1.organizationFilterQuerySchema }), token_controller_js_1.getTokenByIdController);
 tokenRouter.post("/:id/complete", auth_js_1.requireStaff, (0, validate_js_1.validateRequest)({ params: token_validator_js_1.tokenIdParamSchema }), token_controller_js_1.completeTokenController);
 tokenRouter.post("/:id/skip", auth_js_1.requireStaff, (0, validate_js_1.validateRequest)({ params: token_validator_js_1.tokenIdParamSchema }), token_controller_js_1.skipTokenController);
+tokenRouter.post("/:id/cancel", tokenCancelRateLimiter, (0, validate_js_1.validateRequest)({ params: token_validator_js_1.tokenIdParamSchema, body: token_validator_js_1.cancelTokenBodySchema }), auth_js_1.attachOptionalStaffForCancel, token_controller_js_1.cancelTokenController);
 exports.default = tokenRouter;

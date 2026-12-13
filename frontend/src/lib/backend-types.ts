@@ -1,6 +1,11 @@
 import type { QueueToken, ServiceCategory, ServiceCounter, TokenStatus } from "@/lib/queue-mock";
 
-export type BackendTokenStatus = "WAITING" | "CALLED" | "COMPLETED" | "SKIPPED";
+export type BackendTokenStatus =
+  | "WAITING"
+  | "CALLED"
+  | "COMPLETED"
+  | "SKIPPED"
+  | "CANCELLED";
 export type BackendStaffRole = "ADMIN" | "STAFF";
 export type BackendBusinessType =
   | "HOSPITAL"
@@ -149,6 +154,7 @@ export interface BackendTokenDto {
   };
   queuePosition?: number | null;
   estimatedWaitMinutes?: number | null;
+  updatedQueue?: BackendUpdatedQueueDto;
 }
 
 export interface BackendQueueItemDto {
@@ -159,6 +165,16 @@ export interface BackendQueueItemDto {
   status: BackendTokenStatus;
   calledAt: string | null;
   createdAt: string;
+  queuePosition?: number;
+  estimatedWaitMinutes?: number;
+}
+
+export interface BackendUpdatedQueueDto {
+  queueDate: string;
+  counterId: string;
+  calledToken: BackendQueueItemDto | null;
+  totalWaiting: number;
+  waitingTokens: BackendQueueItemDto[];
 }
 
 export interface BackendCounterQueueDto {
@@ -198,6 +214,7 @@ export interface BackendDashboardOverviewDto {
   servingTokens: number;
   completedTokens: number;
   skippedTokens: number;
+  cancelledTokens?: number;
   activeServices: number;
   activeCounters: number;
   activeStaff: number;
@@ -220,6 +237,7 @@ export interface BackendDashboardCounterSnapshotDto {
   waitingTokens: number;
   completedTokens: number;
   skippedTokens: number;
+  cancelledTokens?: number;
   averageServiceMinutes: number;
 }
 
@@ -287,6 +305,8 @@ export function mapBackendTokenStatus(status: BackendTokenStatus): TokenStatus {
       return "completed";
     case "SKIPPED":
       return "skipped";
+    case "CANCELLED":
+      return "cancelled";
     default:
       return "waiting";
   }

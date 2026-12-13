@@ -37,6 +37,7 @@ exports.createTokenController = createTokenController;
 exports.getTokenByIdController = getTokenByIdController;
 exports.completeTokenController = completeTokenController;
 exports.skipTokenController = skipTokenController;
+exports.cancelTokenController = cancelTokenController;
 exports.getTokenHistoryController = getTokenHistoryController;
 const queueService = __importStar(require("../services/queue.service.js"));
 const tokenService = __importStar(require("../services/token.service.js"));
@@ -78,6 +79,18 @@ async function skipTokenController(req, res, next) {
             throw new AppError_js_1.AppError("Staff authentication required", 403, "STAFF_NOT_REGISTERED");
         }
         const token = await queueService.skipToken(req.params.id, req.staff);
+        res.status(200).json({ success: true, data: token });
+    }
+    catch (err) {
+        next(err);
+    }
+}
+async function cancelTokenController(req, res, next) {
+    try {
+        const token = await queueService.cancelToken(req.params.id, {
+            actor: req.staff,
+            customerPhone: req.body?.customerPhone,
+        });
         res.status(200).json({ success: true, data: token });
     }
     catch (err) {
