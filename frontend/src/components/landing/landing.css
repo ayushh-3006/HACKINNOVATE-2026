@@ -352,7 +352,7 @@
 /* Preflight makes svg display:block; inline icons inside text need to stay inline. */
 .lp-fineprint svg, .lp-pill svg, .lp-btn svg { display: inline-block; flex-shrink: 0; }
 
-/* ───────────── Floating DealFlow AI Assistant ───────────── */
+/* ───────────── Floating QueueFlow Product Guide ───────────── */
 .df-assistant-root {
   position: fixed;
   right: max(18px, env(safe-area-inset-right));

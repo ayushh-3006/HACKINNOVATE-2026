@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { useAuth } from "@clerk/nextjs";
-import { Handshake } from "lucide-react";
+import { Ticket } from "lucide-react";
 import { resolveLogoDestination } from "@/lib/navigation";
 
 const HAS_CLERK_KEY = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
@@ -26,7 +26,7 @@ function LogoInner({
   return (
     <>
       <span className={markClassName}>
-        <Handshake size={iconSize} />
+        <Ticket size={iconSize} />
       </span>
       <span>QueueFlow</span>
       {suffix}

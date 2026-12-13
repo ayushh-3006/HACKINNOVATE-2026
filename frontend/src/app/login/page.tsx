@@ -1,14 +1,20 @@
+import type { Metadata } from "next";
 import AuthShell from "@/components/auth/AuthShell";
 import UiAuthForm from "@/components/auth/UiAuthForm";
+
+export const metadata: Metadata = {
+  title: "Staff & Admin Sign In — QueueFlow",
+  description: "Sign in to the QueueFlow staff console to manage counters and live queues.",
+};
 
 export default function LoginPage() {
   return (
     <AuthShell
-      title="Welcome back"
-      subtitle="Sign in to your QueueFlow account"
-      switchText="New here?"
+      title="Staff & Admin Sign In"
+      subtitle="Sign in to manage service counters, appointments, and live queues"
+      switchText="New organization?"
       switchHref="/signup"
-      switchLabel="Create an account"
+      switchLabel="Register organization"
     >
       <UiAuthForm mode="login" />
     </AuthShell>
