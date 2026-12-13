@@ -26,12 +26,13 @@ import PublicShell from "@/components/layout/PublicShell";
 import { StateNotice, StatusBadge, SurfaceCard } from "@/components/ui/QueuePrimitives";
 import {
   fetchBookingOptions,
+  fetchServiceCounters,
   submitBooking,
   type AppointmentPreference,
   type BookingConfirmation,
   type BookingOptionsData,
 } from "@/lib/booking-service";
-import { ORGANIZATION_INFO } from "@/lib/queue-mock";
+import { ORGANIZATION_INFO, type ServiceCounter } from "@/lib/queue-mock";
 
 type BookingStep = 1 | 2 | 3 | 4;
 
@@ -84,6 +85,9 @@ export default function BookTokenClient() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [confirmation, setConfirmation] = useState<BookingConfirmation | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [serviceCounters, setServiceCounters] = useState<ServiceCounter[] | null>(null);
+  const [countersLoading, setCountersLoading] = useState(false);
+  const [countersError, setCountersError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -125,7 +129,10 @@ export default function BookTokenClient() {
   }, [reloadKey]);
 
   const services = useMemo(() => options?.services ?? [], [options]);
-  const counters = useMemo(() => options?.counters ?? [], [options]);
+  const counters = useMemo(
+    () => serviceCounters ?? options?.counters ?? [],
+    [serviceCounters, options]
+  );
   const slots = useMemo(() => options?.slots ?? [], [options]);
 
   const selectedService = useMemo(
@@ -138,9 +145,50 @@ export default function BookTokenClient() {
     [counters, selectedCounterId]
   );
 
+  useEffect(() => {
+    if (!selectedServiceId || options?.dataSource !== "api") {
+      return;
+    }
+
+    let cancelled = false;
+    async function loadCountersForService() {
+      try {
+        const result = await fetchServiceCounters(selectedServiceId);
+        if (cancelled) return;
+        setServiceCounters(result.counters);
+        setCountersError(null);
+        const firstActive = result.counters.find((c) => c.status === "active");
+        setSelectedCounterId((prev) =>
+          result.counters.some((c) => c.id === prev && c.status === "active")
+            ? prev
+            : firstActive?.id ?? ""
+        );
+      } catch (err: unknown) {
+        if (cancelled) return;
+        setServiceCounters([]);
+        setCountersError(
+          err instanceof Error
+            ? err.message
+            : "Could not load counters for the selected service."
+        );
+      } finally {
+        if (!cancelled) setCountersLoading(false);
+      }
+    }
+
+    void loadCountersForService();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedServiceId, options?.dataSource]);
+
   const sortedCounters = useMemo(() => {
     if (!selectedService) return counters;
-    return [...counters].sort((a, b) => {
+    const filtered =
+      options?.dataSource === "api"
+        ? counters.filter((c) => c.serviceId === selectedService.id)
+        : counters;
+    return [...filtered].sort((a, b) => {
       const aMatch =
         a.serviceId === selectedService.id || selectedService.activeCounters.includes(a.name);
       const bMatch =
@@ -149,11 +197,15 @@ export default function BookTokenClient() {
       if (a.status !== b.status) return a.status === "active" ? -1 : 1;
       return a.waitingCount - b.waitingCount;
     });
-  }, [counters, selectedService]);
+  }, [counters, selectedService, options?.dataSource]);
 
   function handleSelectService(serviceId: string) {
     setSelectedServiceId(serviceId);
     setSubmitError(null);
+    if (options?.dataSource === "api" && serviceId !== selectedServiceId) {
+      setCountersLoading(true);
+      setCountersError(null);
+    }
     const service = services.find((s) => s.id === serviceId);
     const matchingActive = counters.find(
       (c) =>
@@ -186,7 +238,7 @@ export default function BookTokenClient() {
   function validateStep3(): FieldErrors {
     const errors: FieldErrors = {};
     const trimmedName = fullName.trim();
-    const digitsOnly = mobileNumber.replace(/[\s\-()+]/g, "");
+    const compactPhone = mobileNumber.trim().replace(/[\s-]/g, "");
 
     if (trimmedName.length < 2) {
       errors.fullName = "Please enter your full name (at least 2 characters).";
@@ -194,8 +246,8 @@ export default function BookTokenClient() {
       errors.fullName = "Name should only contain letters, spaces, or basic punctuation.";
     }
 
-    if (!/^\d{10,15}$/.test(digitsOnly)) {
-      errors.mobileNumber = "Enter a valid 10 to 15 digit mobile number.";
+    if (!/^(?:\+91|91|0)?[6-9]\d{9}$/.test(compactPhone)) {
+      errors.mobileNumber = "Enter a valid 10-digit Indian mobile number (e.g. 9876543210 or +91 9876543210).";
     }
 
     if (
@@ -211,6 +263,10 @@ export default function BookTokenClient() {
 
   async function handleSubmitDetails(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (isSubmitting || confirmation) {
+      return;
+    }
+
     const errors = validateStep3();
     setFieldErrors(errors);
 
@@ -482,7 +538,32 @@ export default function BookTokenClient() {
                   <StatusBadge variant="appointment" label={selectedService?.name ?? "Service"} />
                 </div>
 
-                {sortedCounters.length === 0 ? (
+                {countersLoading ? (
+                  <div className="mt-5">
+                    <StateNotice
+                      kind="loading"
+                      title="Loading counters for selected service"
+                      message="Checking active service counters and live queue wait times..."
+                    />
+                  </div>
+                ) : countersError ? (
+                  <div className="mt-5">
+                    <StateNotice
+                      kind="error"
+                      title="Could not load counters"
+                      message={countersError}
+                      action={
+                        <button
+                          type="button"
+                          onClick={() => setReloadKey((k) => k + 1)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300/35 bg-rose-400/15 px-3.5 py-2 text-xs font-semibold text-rose-100 hover:bg-rose-400/25"
+                        >
+                          <RefreshCw size={13} /> Retry
+                        </button>
+                      }
+                    />
+                  </div>
+                ) : sortedCounters.length === 0 ? (
                   <div className="mt-5">
                     <StateNotice
                       kind="empty"
@@ -789,32 +870,36 @@ export default function BookTokenClient() {
                       </div>
                     )}
 
-                    <div>
-                      <label
-                        htmlFor="booking-notes"
-                        className="mb-1.5 block text-xs font-medium text-white/80"
-                      >
-                        Visit note (optional)
-                      </label>
-                      <input
-                        id="booking-notes"
-                        type="text"
-                        value={notes}
-                        onChange={(e) => setNotes(e.target.value)}
-                        placeholder="e.g. KYC renewal or account passbook update"
-                        className="h-10 w-full rounded-xl border border-white/12 bg-[#15151b] px-3 text-sm text-white placeholder:text-white/35 focus:border-indigo-400 focus:outline-none"
-                      />
-                    </div>
+                    {options?.dataSource !== "api" && (
+                      <>
+                        <div>
+                          <label
+                            htmlFor="booking-notes"
+                            className="mb-1.5 block text-xs font-medium text-white/80"
+                          >
+                            Visit note (optional)
+                          </label>
+                          <input
+                            id="booking-notes"
+                            type="text"
+                            value={notes}
+                            onChange={(e) => setNotes(e.target.value)}
+                            placeholder="e.g. KYC renewal or account passbook update"
+                            className="h-10 w-full rounded-xl border border-white/12 bg-[#15151b] px-3 text-sm text-white placeholder:text-white/35 focus:border-indigo-400 focus:outline-none"
+                          />
+                        </div>
 
-                    <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-white/10 bg-[#15151b] px-3.5 py-2.5 text-xs text-white/80">
-                      <input
-                        type="checkbox"
-                        checked={isPriority}
-                        onChange={(e) => setIsPriority(e.target.checked)}
-                        className="h-4 w-4 rounded border-white/25 bg-[#0e0e12]"
-                      />
-                      Request priority assistance (senior citizen, accessibility, or urgent case)
-                    </label>
+                        <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-white/10 bg-[#15151b] px-3.5 py-2.5 text-xs text-white/80">
+                          <input
+                            type="checkbox"
+                            checked={isPriority}
+                            onChange={(e) => setIsPriority(e.target.checked)}
+                            className="h-4 w-4 rounded border-white/25 bg-[#0e0e12]"
+                          />
+                          Request priority assistance (senior citizen, accessibility, or urgent case)
+                        </label>
+                      </>
+                    )}
 
                     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
                       <button
@@ -919,13 +1004,18 @@ export default function BookTokenClient() {
                     <div className="rounded-xl border border-white/10 bg-[#15151b] p-3.5">
                       <div className="text-[11px] text-white/50">Queue Position</div>
                       <div className="mt-1 text-xl font-semibold text-white">
-                        #{confirmation.queuePosition}
+                        {confirmation.queuePosition !== null
+                          ? `#${confirmation.queuePosition}`
+                          : "—"}
                       </div>
                     </div>
                     <div className="col-span-2 rounded-xl border border-white/10 bg-[#15151b] p-3.5 sm:col-span-1">
                       <div className="text-[11px] text-white/50">Est. Waiting Time</div>
                       <div className="mt-1 flex items-center gap-1.5 text-xl font-semibold text-emerald-300">
-                        <Clock size={16} /> ~{confirmation.estimatedWaitMins} min
+                        <Clock size={16} />{" "}
+                        {confirmation.estimatedWaitMins !== null
+                          ? `~${confirmation.estimatedWaitMins} min`
+                          : "—"}
                       </div>
                     </div>
                   </div>

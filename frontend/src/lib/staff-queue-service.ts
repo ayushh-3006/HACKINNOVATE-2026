@@ -1,127 +1,131 @@
 import { IS_BACKEND_CONFIGURED, apiClient } from "@/lib/api";
-import {
-  mapBackendCounter,
-  mapBackendTokenStatus,
-  type BackendCounterDto,
-  type BackendCounterQueueDto,
-  type BackendTokenDto,
+import type {
+  BackendCounterDto,
+  BackendDashboardCountersResponseDto,
+  BackendDashboardOverviewDto,
+  BackendRecentTokensResponseDto,
+  BackendServiceDto,
+  BackendStaffProfileDto,
+  BackendTokenDto,
+  BackendTokenStatus,
 } from "@/lib/backend-types";
-import {
-  APPOINTMENT_SLOTS,
-  INITIAL_COUNTERS,
-  INITIAL_TOKENS,
-  type AppointmentSlot,
-  type QueueToken,
-  type ServiceCounter,
-} from "@/lib/queue-mock";
-
-export interface StaffDashboardData {
-  counters: ServiceCounter[];
-  tokens: QueueToken[];
-  slots: AppointmentSlot[];
-  dataSource: "mock" | "api";
-}
 
 export interface StaffProfileInfo {
+  id?: string;
   name: string;
   role: string;
   initials: string;
 }
 
+export interface RecentTokensFilterQuery {
+  page?: number;
+  limit?: number;
+  status?: BackendTokenStatus | "all";
+  counterId?: string;
+  serviceId?: string;
+}
+
+export interface StaffDashboardBundle {
+  staffProfile: BackendStaffProfileDto;
+  overview: BackendDashboardOverviewDto;
+  countersSnapshot: BackendDashboardCountersResponseDto;
+  recentTokens: BackendRecentTokensResponseDto;
+  services: BackendServiceDto[];
+}
+
 export const DEFAULT_STAFF_PROFILE: StaffProfileInfo = {
-  name: "Raghav Rao",
-  role: "Counter Supervisor",
-  initials: "RR",
+  name: "Staff Member",
+  role: "STAFF",
+  initials: "SM",
 };
 
-/**
- * Loads staff dashboard counters & queue tokens.
- * Uses GET /api/counters + GET /api/queue/:counterId when NEXT_PUBLIC_API_URL is set.
- */
-export async function fetchStaffDashboardData(): Promise<StaffDashboardData> {
-  if (IS_BACKEND_CONFIGURED) {
-    const rawCounters = await apiClient.get<BackendCounterDto[]>("/api/counters");
-    const queueResults = await Promise.all(
-      rawCounters.map((c) =>
-        apiClient
-          .get<BackendCounterQueueDto>(`/api/queue/${encodeURIComponent(c.id)}`)
-          .catch(() => null)
-      )
-    );
+export function formatStaffInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "QF";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
 
-    const counters: ServiceCounter[] = [];
-    const tokens: QueueToken[] = [];
+export async function fetchStaffDashboardBundle(
+  authToken: string,
+  recentQuery: RecentTokensFilterQuery = {},
+  dateRange?: { from?: string; to?: string }
+): Promise<StaffDashboardBundle> {
+  const rangeParams = new URLSearchParams();
+  if (dateRange?.from) rangeParams.set("from", dateRange.from);
+  if (dateRange?.to) rangeParams.set("to", dateRange.to);
+  const rangeSuffix = rangeParams.toString() ? `?${rangeParams.toString()}` : "";
 
-    rawCounters.forEach((rawCounter, idx) => {
-      const q = queueResults[idx] ?? undefined;
-      counters.push(mapBackendCounter(rawCounter, q));
-
-      if (!q) return;
-
-      if (q.calledToken) {
-        tokens.push({
-          tokenId: q.calledToken.displayToken,
-          backendId: q.calledToken.id,
-          visitorName: q.calledToken.customerName,
-          serviceId: rawCounter.serviceId,
-          serviceName: q.counter.service.name,
-          lane: "walk-in",
-          status: mapBackendTokenStatus(q.calledToken.status),
-          counterId: rawCounter.id,
-          counterName: rawCounter.name,
-          position: 0,
-          estimatedWaitMins: 0,
-          issuedAt: new Date(q.calledToken.createdAt).toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-        });
-      }
-
-      q.waitingTokens.forEach((item, waitIdx) => {
-        const position = waitIdx + 1;
-        tokens.push({
-          tokenId: item.displayToken,
-          backendId: item.id,
-          visitorName: item.customerName,
-          serviceId: rawCounter.serviceId,
-          serviceName: q.counter.service.name,
-          lane: "walk-in",
-          status: mapBackendTokenStatus(item.status),
-          counterId: rawCounter.id,
-          counterName: rawCounter.name,
-          position,
-          estimatedWaitMins: position * q.counter.averageServiceMinutes,
-          issuedAt: new Date(item.createdAt).toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-        });
-      });
-    });
-
-    return {
-      counters,
-      tokens,
-      slots: [],
-      dataSource: "api",
-    };
+  const recentParams = new URLSearchParams();
+  recentParams.set("page", String(recentQuery.page ?? 1));
+  recentParams.set("limit", String(recentQuery.limit ?? 10));
+  if (recentQuery.status && recentQuery.status !== "all") {
+    recentParams.set("status", recentQuery.status);
+  }
+  if (recentQuery.counterId && recentQuery.counterId !== "all") {
+    recentParams.set("counterId", recentQuery.counterId);
+  }
+  if (recentQuery.serviceId && recentQuery.serviceId !== "all") {
+    recentParams.set("serviceId", recentQuery.serviceId);
   }
 
-  await new Promise((resolve) => setTimeout(resolve, 250));
+  const [staffProfile, overview, countersSnapshot, recentTokens, services] =
+    await Promise.all([
+      apiClient.get<BackendStaffProfileDto>("/api/staff/me", { token: authToken }),
+      apiClient.get<BackendDashboardOverviewDto>(
+        `/api/dashboard/overview${rangeSuffix}`,
+        { token: authToken }
+      ),
+      apiClient.get<BackendDashboardCountersResponseDto>(
+        `/api/dashboard/counters${rangeSuffix}`,
+        { token: authToken }
+      ),
+      apiClient.get<BackendRecentTokensResponseDto>(
+        `/api/dashboard/recent-tokens?${recentParams.toString()}`,
+        { token: authToken }
+      ),
+      apiClient.get<BackendServiceDto[]>("/api/services"),
+    ]);
+
   return {
-    counters: INITIAL_COUNTERS,
-    tokens: INITIAL_TOKENS,
-    slots: APPOINTMENT_SLOTS,
-    dataSource: "mock",
+    staffProfile,
+    overview,
+    countersSnapshot,
+    recentTokens,
+    services,
   };
+}
+
+export async function fetchRecentTokensPage(
+  authToken: string,
+  recentQuery: RecentTokensFilterQuery
+): Promise<BackendRecentTokensResponseDto> {
+  const recentParams = new URLSearchParams();
+  recentParams.set("page", String(recentQuery.page ?? 1));
+  recentParams.set("limit", String(recentQuery.limit ?? 10));
+  if (recentQuery.status && recentQuery.status !== "all") {
+    recentParams.set("status", recentQuery.status);
+  }
+  if (recentQuery.counterId && recentQuery.counterId !== "all") {
+    recentParams.set("counterId", recentQuery.counterId);
+  }
+  if (recentQuery.serviceId && recentQuery.serviceId !== "all") {
+    recentParams.set("serviceId", recentQuery.serviceId);
+  }
+
+  return apiClient.get<BackendRecentTokensResponseDto>(
+    `/api/dashboard/recent-tokens?${recentParams.toString()}`,
+    { token: authToken }
+  );
 }
 
 export async function requestCallNextToken(
   counterId: string,
-  authToken?: string | null
-): Promise<BackendTokenDto | null> {
-  if (!IS_BACKEND_CONFIGURED) return null;
+  authToken: string
+): Promise<BackendTokenDto> {
+  if (!IS_BACKEND_CONFIGURED) {
+    throw new Error("Backend API URL is not configured.");
+  }
   return apiClient.post<BackendTokenDto>(
     `/api/counters/${encodeURIComponent(counterId)}/call-next`,
     undefined,
@@ -131,9 +135,11 @@ export async function requestCallNextToken(
 
 export async function requestCompleteToken(
   tokenId: string,
-  authToken?: string | null
-): Promise<BackendTokenDto | null> {
-  if (!IS_BACKEND_CONFIGURED) return null;
+  authToken: string
+): Promise<BackendTokenDto> {
+  if (!IS_BACKEND_CONFIGURED) {
+    throw new Error("Backend API URL is not configured.");
+  }
   return apiClient.post<BackendTokenDto>(
     `/api/tokens/${encodeURIComponent(tokenId)}/complete`,
     undefined,
@@ -143,9 +149,11 @@ export async function requestCompleteToken(
 
 export async function requestSkipToken(
   tokenId: string,
-  authToken?: string | null
-): Promise<BackendTokenDto | null> {
-  if (!IS_BACKEND_CONFIGURED) return null;
+  authToken: string
+): Promise<BackendTokenDto> {
+  if (!IS_BACKEND_CONFIGURED) {
+    throw new Error("Backend API URL is not configured.");
+  }
   return apiClient.post<BackendTokenDto>(
     `/api/tokens/${encodeURIComponent(tokenId)}/skip`,
     undefined,
@@ -156,9 +164,11 @@ export async function requestSkipToken(
 export async function requestToggleCounter(
   counterId: string,
   nextIsActive: boolean,
-  authToken?: string | null
-): Promise<BackendCounterDto | null> {
-  if (!IS_BACKEND_CONFIGURED) return null;
+  authToken: string
+): Promise<BackendCounterDto> {
+  if (!IS_BACKEND_CONFIGURED) {
+    throw new Error("Backend API URL is not configured.");
+  }
   return apiClient.patch<BackendCounterDto>(
     `/api/counters/${encodeURIComponent(counterId)}/status`,
     { isActive: nextIsActive },
