@@ -111,6 +111,37 @@ describe("QueueFlow Milestone 8: Multi-Tenant Organizations & Tenant Isolation",
     });
     assert.equal(invalid.status, 400);
 
+    const invalidPhones = [
+      "987654321",       // 9 digits (< 10)
+      "98765432101",     // 11 digits (> 10)
+      "987654321012",    // 12 digits (> 10)
+      "919876543210",    // 12 digits without +91
+      "+919876543",      // +91 counted as 10 chars (only 7 national digits)
+      "+91 98765432101", // +91 + 11 digits
+      "98765abc10",      // alphabetic characters
+      "(98765) 43210",   // unwanted special characters
+      "1234567890",      // invalid Indian mobile starting digit
+    ];
+
+    for (const badPhone of invalidPhones) {
+      const badPhoneRes = await requestJson(baseUrl, "/api/organizations/register", {
+        method: "POST",
+        body: JSON.stringify({
+          name: `Invalid Phone Org ${suffix}`,
+          slug: `invalid-phone-${suffix}`,
+          businessType: "CLINIC",
+          ownerName: "Dr. Aditi Sharma",
+          businessEmail: `badphone-${suffix}@clinic.test`,
+          contactPhone: badPhone,
+        }),
+      });
+      assert.equal(badPhoneRes.status, 400, `Expected 400 for phone ${badPhone}`);
+      assert.equal(
+        badPhoneRes.body.message,
+        "contactPhone: Enter a valid 10-digit mobile number."
+      );
+    }
+
     // Valid registration for Org A (client spoofed clerkUserId/role ignored)
     const regA = await requestJson<{
       organization: { id: string; slug: string; businessType: string; name: string };

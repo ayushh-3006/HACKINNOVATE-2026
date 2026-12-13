@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { INDIAN_MOBILE_ERROR, parseIndianMobile } from "../utils/phone.js";
 
 export const BUSINESS_TYPES = [
   "HOSPITAL",
@@ -11,7 +12,18 @@ export const BUSINESS_TYPES = [
 ] as const;
 
 const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const PHONE_REGEX = /^\+?\d{7,15}$/;
+
+const indianMobileSchema = z.string().transform((val, ctx) => {
+  const parsed = parseIndianMobile(val);
+  if (!parsed) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: INDIAN_MOBILE_ERROR,
+    });
+    return z.NEVER;
+  }
+  return parsed;
+});
 
 export const organizationIdentifierParamSchema = z.object({
   id: z.string().trim().min(1, "Organization identifier is required").max(120),
@@ -50,13 +62,7 @@ export const registerOrganizationSchema = z.object({
     .toLowerCase()
     .email("Valid business email is required")
     .max(200),
-  contactPhone: z
-    .string()
-    .trim()
-    .transform((val) => val.replace(/[\s()-]/g, ""))
-    .refine((val) => PHONE_REGEX.test(val), {
-      message: "Contact phone must be a valid 7 to 15 digit phone number",
-    }),
+  contactPhone: indianMobileSchema,
   address: z
     .string()
     .trim()
@@ -87,14 +93,7 @@ export const updateOrganizationSchema = z
       .email("Valid business email is required")
       .max(200)
       .optional(),
-    contactPhone: z
-      .string()
-      .trim()
-      .transform((val) => val.replace(/[\s()-]/g, ""))
-      .refine((val) => PHONE_REGEX.test(val), {
-        message: "Contact phone must be a valid 7 to 15 digit phone number",
-      })
-      .optional(),
+    contactPhone: indianMobileSchema.optional(),
     address: z
       .string()
       .trim()

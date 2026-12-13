@@ -5,7 +5,6 @@ import Link from "next/link";
 import { SignOutButton, UserButton, useAuth } from "@clerk/nextjs";
 import {
   ArrowRight,
-  CalendarClock,
   LogOut,
   Ticket,
   Timer,
@@ -53,106 +52,144 @@ type Visual =
 const FEATURES: { icon: LucideIcon; title: string; body: string; wide?: boolean; visual: Visual }[] = [
   {
     icon: Ticket,
-    title: "Instant digital tokens & slot booking",
-    body: "Visitors can book an appointment window in advance or generate a digital walk-in token from any device without standing in physical lines.",
+    title: "Digital Token Generation",
+    body: "Get a digital token from your phone without standing in a physical line at a clinic, salon, or service desk.",
     wide: true,
     visual: "intake",
   },
   {
-    icon: Building2,
-    title: "Multi-counter service routing",
-    body: "Organize clinics, banks, offices, or service centers into dedicated counters with clear service categories and active status.",
+    icon: Users,
+    title: "Live Queue Tracking",
+    body: "Know how many people are ahead of you and which token is currently being served at your counter.",
     visual: "profile",
   },
   {
     icon: Timer,
-    title: "Live estimated wait times",
-    body: "QueueFlow estimates waiting time from active queue depth and counter pace so visitors always know when their turn is approaching.",
+    title: "Estimated Waiting Time",
+    body: "Check your expected waiting time based on active queue depth and counter speed so you can plan when to arrive.",
     visual: "scoring",
   },
   {
     icon: MonitorCheck,
-    title: "Real-time queue position & counter display",
-    body: "Customers see their exact position in line, the token currently being served, and which counter to approach next.",
+    title: "Staff Dashboard",
+    body: "Staff can view waiting customers, call the next token, and mark each turn as completed or skipped cleanly.",
     wide: true,
     visual: "explanations",
   },
   {
     icon: SlidersHorizontal,
-    title: "Staff counter management console",
-    body: "Call the next token, mark appointments as served, pause a counter for breaks, or manage walk-in and priority visitors cleanly.",
+    title: "Counter Management",
+    body: "Create services, open or pause individual counters, and assign the right staff operators to each desk.",
     wide: true,
     visual: "trust",
   },
   {
-    icon: BellRing,
-    title: "Check-in & arrival confirmations",
-    body: "Confirm visitor arrivals, handle missed turns gracefully, and keep service lanes moving without manual roll calls.",
+    icon: BarChart3,
+    title: "Business Dashboard",
+    body: "Monitor today's total tokens, waiting counts, completed visits, and skipped turns across all counters.",
     visual: "connections",
   },
   {
-    icon: ShieldCheck,
-    title: "Slot capacity & lane rules",
-    body: "Prevent crowding with configurable time-slot limits, buffer windows, and separate lanes for scheduled appointments and walk-ins.",
+    icon: Building2,
+    title: "Multi-Industry Support",
+    body: "Built for clinics, hospitals, salons, parlours, banks, government service centers, and other service businesses.",
     visual: "constraints",
   },
   {
-    icon: BarChart3,
-    title: "Service flow & wait-time visibility",
-    body: "Track average wait duration, tokens served, and peak service hours across counters to keep daily operations running smoothly.",
+    icon: ShieldCheck,
+    title: "Private Business Workspaces",
+    body: "Each registered business manages its own services, counters, staff team, and customer queues separately.",
     wide: true,
     visual: "evaluation",
   },
 ];
 
-const STEPS: { icon: LucideIcon; title: string; body: string }[] = [
+const CUSTOMER_STEPS: { icon: LucideIcon; title: string; body: string }[] = [
   {
-    icon: CalendarClock,
-    title: "1. Choose a Service or Time Slot",
-    body: "Visitors select a service category, book an upcoming appointment window, or join the live walk-in queue in seconds.",
+    icon: Building2,
+    title: "Choose a Business",
+    body: "Select the clinic, hospital, salon, or service center you want to visit.",
+  },
+  {
+    icon: Layers,
+    title: "Select a Service",
+    body: "Choose the service you need.",
   },
   {
     icon: Ticket,
-    title: "2. Receive a Digital Token",
-    body: "QueueFlow issues a unique digital token with live queue position, active counter details, and an estimated waiting time.",
+    title: "Get Your Digital Token",
+    body: "Receive your token without standing in a physical queue.",
   },
   {
+    icon: Clock,
+    title: "Track Your Turn",
+    body: "Check your queue position and estimated waiting time.",
+  },
+  {
+    icon: CheckCircle2,
+    title: "Visit When Your Turn Comes",
+    body: "Reach the counter when your token is called.",
+  },
+];
+
+const STAFF_STEPS: { icon: LucideIcon; title: string; body: string }[] = [
+  {
     icon: MonitorCheck,
-    title: "3. Call & Serve at the Counter",
-    body: "Staff call the next token from their counter console, keeping every visitor informed without crowded waiting rooms.",
+    title: "Staff Opens the Dashboard",
+    body: "Sign in to open your business workspace and view today's live activity.",
+  },
+  {
+    icon: Users,
+    title: "Staff Views Waiting Customers",
+    body: "See waiting tokens in order for each assigned service counter.",
+  },
+  {
+    icon: BellRing,
+    title: "Staff Calls the Next Token",
+    body: "Call the next customer cleanly with one click.",
+  },
+  {
+    icon: CheckCircle2,
+    title: "Complete or Skip the Token",
+    body: "Mark a visit completed after serving, or skip when someone is unavailable.",
+  },
+  {
+    icon: BarChart3,
+    title: "Admin Monitors Operations",
+    body: "Track active counters, manage services and staff, and watch daily queue flow.",
   },
 ];
 
 const FAQ = [
   {
-    q: "How does QueueFlow reduce physical waiting lines?",
-    a: "QueueFlow replaces crowded physical lines with digital tokens and scheduled time slots. Visitors can check in remotely and arrive right when their turn approaches.",
+    q: "How does QueueFlow help customers avoid waiting in line?",
+    a: "Instead of standing in a crowded waiting area, customers choose a business, get a digital token online, and watch their live queue position and estimated wait time from their phone.",
   },
   {
-    q: "Can customers both book appointments and join walk-in queues?",
-    a: "Yes. Organizations can offer pre-booked appointment slots alongside live walk-in digital tokens, keeping both lanes organized at the counter.",
+    q: "Which types of businesses can use QueueFlow?",
+    a: "QueueFlow works for clinics, hospitals, salons, parlours, banks, government service centers, and any other business that serves customers through counters.",
   },
   {
-    q: "How do visitors track their queue position and wait time?",
-    a: "Each digital token displays the currently serving number, how many people are ahead in the queue, the assigned counter, and an estimated wait time.",
+    q: "How does a business get started on QueueFlow?",
+    a: "A business owner signs up, registers their organization, and immediately unlocks their dashboard to add services, create counters, and invite staff members.",
   },
   {
-    q: "What controls do staff members have at service counters?",
-    a: "Counter staff can call the next token in order, mark visits as completed, pause or resume a counter, and reassign pending tokens when needed.",
+    q: "What can staff members do on the dashboard?",
+    a: "Staff can see waiting customers at their assigned counters, call the next token in order, and mark each active token as completed or skipped.",
   },
   {
-    q: "Which organizations can use QueueFlow?",
-    a: "QueueFlow is built for clinics, hospitals, banks, government service desks, campus offices, and any service center that manages visitor queues and appointments.",
+    q: "Does each business keep its own separate data?",
+    a: "Yes. Every registered organization has its own isolated services, counters, staff accounts, and customer queues.",
   },
 ];
 
 const CAPABILITIES = [
-  "Digital Token Generation",
-  "Appointment Booking",
-  "Live Queue Position",
-  "Estimated Wait Times",
-  "Multi-Counter Control",
-  "Walk-In & Priority Lanes",
+  "Clinics & Hospitals",
+  "Salons & Parlours",
+  "Banks & Finance",
+  "Government Desks",
+  "Live Token Tracking",
+  "Counter Management",
 ];
 
 interface QueueModule {
@@ -166,76 +203,76 @@ interface QueueModule {
 
 const QUEUE_MODULES: QueueModule[] = [
   {
+    type: "organizations",
+    label: "Business Registration",
+    description: "Register your clinic, salon, bank, or service center in minutes",
+    color: "#6366f1",
+    icon: Building2,
+    summary: "Self-Serve",
+  },
+  {
     type: "tokens",
     label: "Digital Token Generation",
-    description: "Issues unique queue numbers for walk-ins and online check-ins",
-    color: "#6366f1",
+    description: "Create unique daily counter tokens without standing in line",
+    color: "#3b82f6",
     icon: Ticket,
     summary: "Instant",
   },
   {
-    type: "appointments",
-    label: "Appointment Scheduling",
-    description: "Lets visitors reserve available time slots before arriving",
-    color: "#3b82f6",
-    icon: CalendarClock,
-    summary: "Time-Slotted",
-  },
-  {
     type: "position",
-    label: "Live Queue Position",
-    description: "Shows exact spot in line and currently serving token numbers",
+    label: "Live Queue Tracking",
+    description: "See the active token and how many customers are ahead of you",
     color: "#10b981",
     icon: Users,
-    summary: "Real-Time",
+    summary: "Live",
   },
   {
     type: "waittime",
-    label: "Estimated Wait Time",
-    description: "Calculates expected wait duration from active counter pace",
+    label: "Estimated Waiting Time",
+    description: "Calculates wait time from queue depth and counter service speed",
     color: "#818cf8",
     icon: Timer,
-    summary: "Dynamic",
+    summary: "Clear ETA",
   },
   {
     type: "counters",
-    label: "Multi-Counter Routing",
-    description: "Directs visitors to the right desk or service counter",
+    label: "Counter Management",
+    description: "Organize services, create counters, and pause or resume desks",
     color: "#34d399",
-    icon: Building2,
+    icon: SlidersHorizontal,
     summary: "Organized",
   },
   {
     type: "staff",
-    label: "Staff Counter Console",
-    description: "Call next token, complete visits, or pause a counter cleanly",
+    label: "Staff Dashboard",
+    description: "Call the next token and mark visits as completed or skipped",
     color: "#f59e0b",
     icon: MonitorCheck,
     summary: "Counter Ops",
   },
   {
-    type: "priority",
-    label: "Walk-In & Priority Lanes",
-    description: "Supports urgent cases and scheduled arrivals without confusion",
+    type: "team",
+    label: "Staff Assignment",
+    description: "Add teammates and assign operators to specific counters",
     color: "#ec4899",
-    icon: Layers,
-    summary: "Flexible",
+    icon: ShieldCheck,
+    summary: "Role Safe",
   },
   {
-    type: "checkin",
-    label: "Arrival Check-In",
-    description: "Confirms visitor readiness before calling them to the desk",
+    type: "board",
+    label: "Public Queue Board",
+    description: "Share a live now-serving display for any selected business",
     color: "#a78bfa",
     icon: Clock,
-    summary: "On Time",
+    summary: "Display",
   },
   {
     type: "analytics",
-    label: "Queue Flow Metrics",
-    description: "Tracks served tokens, wait times, and daily counter throughput",
+    label: "Business Dashboard",
+    description: "Monitor waiting, serving, completed, and skipped tokens daily",
     color: "#38bdf8",
-    icon: CheckCircle2,
-    summary: "Insights",
+    icon: BarChart3,
+    summary: "Overview",
   },
 ];
 
@@ -443,33 +480,34 @@ function LandingContent({
           <div className="lp-container lp-hero-copy">
             <a href={WALKTHROUGH_HREF} className="lp-pill">
               <span className="lp-pill-tag">QUEUEFLOW</span>
-              Smart Digital Queue &amp; Appointment Management
+              Digital Queue Platform for Clinics, Salons, Banks &amp; Service Centers
               <ArrowRight size={13} />
             </a>
             <h1>
-              Skip the Waiting.{" "}
-              <span className="lp-gradient-text">Experience Smarter Queues.</span>
+              Skip the Waiting Line.{" "}
+              <span className="lp-gradient-text">Know Exactly When It&apos;s Your Turn.</span>
             </h1>
             <p className="lp-lede">
-              Book appointments, generate digital tokens and track your live queue position.
-              QueueFlow makes service experiences faster and simpler.
+              Customers pick a business, get a digital token from their phone, and track their live
+              wait time—whether visiting a hospital, clinic, salon, parlour, bank, or government
+              service center.
             </p>
             <div className="lp-hero-ctas">
+              <Link href={BOOK_HREF} className="lp-btn lp-btn-primary">
+                Get a Digital Token <ArrowRight size={15} />
+              </Link>
               {isAuthLoaded && (
                 <Link
                   href={isSignedIn ? DASHBOARD_HREF : SIGN_UP_HREF}
-                  className="lp-btn lp-btn-primary"
+                  className="lp-btn lp-btn-ghost"
                 >
-                  {isSignedIn ? "Go to Dashboard" : "Get Started"} <ArrowRight size={15} />
+                  {isSignedIn ? "Open Business Dashboard" : "Register Your Business"}
                 </Link>
               )}
-              <a href={EXPLORE_HREF} className="lp-btn lp-btn-ghost">
-                Explore Platform
-              </a>
             </div>
             <p className="lp-fineprint">
-              <ShieldCheck size={13} /> Digital tokens &amp; appointments · Live queue position
-              &amp; wait times · Built for visitors and service counters
+              <ShieldCheck size={13} /> Digital tokens &amp; live wait times · Works for any
+              service counter · Separate dashboard for every business
             </p>
           </div>
           <div id="preview" className="lp-container lp-hero-visual">
@@ -477,9 +515,9 @@ function LandingContent({
           </div>
         </section>
 
-        {/* Capabilities strip */}
-        <section className="lp-container lp-powered" aria-label="Core capabilities">
-          <span>What QueueFlow Gives You</span>
+        {/* Industries strip */}
+        <section className="lp-container lp-powered" aria-label="Supported industries">
+          <span>Built for Service Businesses</span>
           <ul>
             {CAPABILITIES.map((c) => (
               <li key={c}>{c}</li>
@@ -487,15 +525,64 @@ function LandingContent({
           </ul>
         </section>
 
+        {/* Audience clarity: For Customers & For Businesses */}
+        <section className="lp-section" style={{ paddingTop: 56 }}>
+          <div className="lp-container">
+            <div className="grid gap-4 md:grid-cols-2">
+              <article className="lp-card flex flex-col justify-between gap-4">
+                <div>
+                  <span className="lp-badge">For Customers</span>
+                  <h3>No more standing in crowded queues</h3>
+                  <p>
+                    Skip the physical queue. Get your digital token and track your turn from your
+                    phone.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Link href={BOOK_HREF} className="lp-btn lp-btn-primary lp-btn-sm">
+                    Get Your Token <ArrowRight size={14} />
+                  </Link>
+                  <Link href={QUEUE_HREF} className="lp-btn lp-btn-ghost lp-btn-sm">
+                    View Live Queue
+                  </Link>
+                </div>
+              </article>
+
+              <article className="lp-card flex flex-col justify-between gap-4">
+                <div>
+                  <span className="lp-badge">For Businesses</span>
+                  <h3>Keep counters organized and calm</h3>
+                  <p>
+                    Manage customer queues, organize service counters and help customers spend less
+                    time waiting.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Link
+                    href={isSignedIn ? DASHBOARD_HREF : "/register-organization"}
+                    className="lp-btn lp-btn-primary lp-btn-sm"
+                  >
+                    {isSignedIn ? "Open Dashboard" : "Register Your Organization"}{" "}
+                    <ArrowRight size={14} />
+                  </Link>
+                  <Link href={SIGN_IN_HREF} className="lp-btn lp-btn-ghost lp-btn-sm">
+                    Staff Sign In
+                  </Link>
+                </div>
+              </article>
+            </div>
+          </div>
+        </section>
+
         {/* Features */}
         <section id="features" className="lp-section">
           <div className="lp-container">
             <div className="lp-section-head">
               <span className="lp-eyebrow">Features</span>
-              <h2>From booking a slot to calling the next token at the counter</h2>
+              <h2>Simple tools for customers, counter staff, and business owners</h2>
               <p>
-                Built for both visitors and service staff — clear queue visibility, digital tokens,
-                and organized counter operations in one platform.
+                Everything you need to issue digital tokens, share live wait times, and manage
+                service counters across clinics, salons, banks, and offices.
               </p>
             </div>
             <div className="lp-bento">
@@ -513,47 +600,48 @@ function LandingContent({
           </div>
         </section>
 
-        {/* Sample Walkthrough */}
+        {/* Example Walkthrough */}
         <section id="walkthrough" className="lp-section">
           <div className="lp-container">
             <div className="lp-section-head">
-              <span className="lp-eyebrow">Platform Walkthrough</span>
-              <h2>See how a visitor moves through QueueFlow</h2>
+              <span className="lp-eyebrow">Real Example · CityCare Clinic</span>
+              <h2>See how a clinic visit flows with QueueFlow</h2>
               <p>
-                Follow a complete queue journey from digital token generation to counter service.
+                Whether you run a clinic, hospital, salon, or bank counter, every visit follows
+                the same clear path.
               </p>
             </div>
             <div className="lp-templates">
               <ScenarioCard
                 icon={Ticket}
-                name="1. Book or Generate Token"
-                badge="Visitor"
-                body="A visitor books General Consultation for 10:30 AM or joins the walk-in queue to receive digital token #A-104."
+                name="1. Get Your Digital Token"
+                badge="Patient"
+                body="A visitor chooses CityCare Clinic, selects General Consultation, and gets token #C1-004 from their phone."
                 chain={[
-                  ["Select Service", "#6366f1"],
-                  ["Token #A-104", "#3b82f6"],
-                  ["Est. 6 min", "#10b981"],
+                  ["CityCare Clinic", "#6366f1"],
+                  ["Token #C1-004", "#3b82f6"],
+                  ["Est. 8 min", "#10b981"],
                 ]}
               />
               <ScenarioCard
                 icon={Clock}
-                name="2. Track Live Position"
+                name="2. Track Your Turn"
                 badge="Live Status"
-                body="The visitor sees Counter 2 is currently serving #A-102, with 2 people ahead and an updated wait-time estimate."
+                body="They see Counter 1 is currently serving #C1-002, with 1 person ahead and an updated waiting time."
                 chain={[
-                  ["Serving #A-102", "#10b981"],
-                  ["2 Ahead", "#3b82f6"],
-                  ["Counter 2", "#a78bfa"],
+                  ["Serving #C1-002", "#10b981"],
+                  ["Position #2", "#3b82f6"],
+                  ["Counter 1", "#a78bfa"],
                 ]}
               />
               <ScenarioCard
                 icon={MonitorCheck}
                 name="3. Staff Calls Next Token"
                 badge="Counter Staff"
-                body="Staff clicks Call Next on Counter 2. Token #A-104 becomes active, the visitor walks up to the desk, and the queue advances."
+                body="Reception clicks Call Next on Counter 1, #C1-004 is called to the desk, and staff marks the visit complete."
                 chain={[
                   ["Call Next", "#34d399"],
-                  ["Serving #A-104", "#818cf8"],
+                  ["Called #C1-004", "#818cf8"],
                   ["Completed", "#10b981"],
                 ]}
               />
@@ -571,10 +659,10 @@ function LandingContent({
               }}
             >
               <div style={{ flex: "1 1 300px", maxWidth: 680, minWidth: 0 }}>
-                <h3 style={{ marginTop: 0 }}>Built for Smooth Customer &amp; Staff Experiences</h3>
+                <h3 style={{ marginTop: 0 }}>Try the Live Booking &amp; Queue Pages</h3>
                 <p>
-                  QueueFlow keeps waiting rooms calm and service counters predictable with clear
-                  digital tokens, appointment time slots, and real-time queue updates.
+                  Select any registered business, generate a real token, and watch its queue
+                  position update live.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -591,23 +679,50 @@ function LandingContent({
 
         {/* How it works */}
         <section id="how" className="lp-section">
-          <div className="lp-container">
-            <div className="lp-section-head">
+          <div className="lp-container space-y-10">
+            <div className="lp-section-head" style={{ marginBottom: 28 }}>
               <span className="lp-eyebrow">How It Works</span>
-              <h2>Book. Track. Serve.</h2>
+              <h2>Clear steps for customers and staff</h2>
+              <p>
+                Simple to follow for first-time visitors and quick to run for front-desk teams.
+              </p>
             </div>
-            <ol className="lp-steps">
-              {STEPS.map((s, i) => (
-                <li key={s.title} className="lp-step">
-                  <div className="lp-step-num">{i + 1}</div>
-                  <div className="lp-step-icon">
-                    <s.icon size={18} />
-                  </div>
-                  <h3>{s.title}</h3>
-                  <p>{s.body}</p>
-                </li>
-              ))}
-            </ol>
+
+            <div>
+              <h3 className="mb-3 text-sm font-semibold uppercase tracking-wider text-indigo-300">
+                Customer Journey
+              </h3>
+              <ol className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
+                {CUSTOMER_STEPS.map((s, i) => (
+                  <li key={s.title} className="lp-step">
+                    <div className="lp-step-num">{i + 1}</div>
+                    <div className="lp-step-icon">
+                      <s.icon size={18} />
+                    </div>
+                    <h3>{s.title}</h3>
+                    <p>{s.body}</p>
+                  </li>
+                ))}
+              </ol>
+            </div>
+
+            <div>
+              <h3 className="mb-3 text-sm font-semibold uppercase tracking-wider text-emerald-300">
+                Staff &amp; Business Workflow
+              </h3>
+              <ol className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
+                {STAFF_STEPS.map((s, i) => (
+                  <li key={s.title} className="lp-step">
+                    <div className="lp-step-num">{i + 1}</div>
+                    <div className="lp-step-icon">
+                      <s.icon size={18} />
+                    </div>
+                    <h3>{s.title}</h3>
+                    <p>{s.body}</p>
+                  </li>
+                ))}
+              </ol>
+            </div>
           </div>
         </section>
 
@@ -615,8 +730,8 @@ function LandingContent({
         <section className="lp-section">
           <div className="lp-container">
             <div className="lp-section-head">
-              <span className="lp-eyebrow">Platform Capabilities</span>
-              <h2>{QUEUE_MODULES.length} building blocks behind every smooth queue</h2>
+              <span className="lp-eyebrow">What&apos;s Included</span>
+              <h2>Everything ready for your counters and customers</h2>
             </div>
             <div className="lp-nodes">
               {QUEUE_MODULES.map((item) => {
@@ -671,10 +786,10 @@ function LandingContent({
         {/* Final CTA */}
         <section className="lp-container lp-final">
           <div className="lp-final-card">
-            <h2>Ready to replace crowded waiting rooms?</h2>
+            <h2>Ready to skip crowded waiting rooms?</h2>
             <p>
-              Create your QueueFlow account to explore digital tokens, appointment scheduling, and
-              organized counter management.
+              Register your clinic, salon, bank, or service center in minutes—or grab a digital
+              token right now.
             </p>
             <div className="lp-hero-ctas" style={{ marginTop: 0 }}>
               {isAuthLoaded && (
@@ -682,12 +797,13 @@ function LandingContent({
                   href={isSignedIn ? DASHBOARD_HREF : SIGN_UP_HREF}
                   className="lp-btn lp-btn-primary"
                 >
-                  {isSignedIn ? "Go to Dashboard" : "Get Started"} <ArrowRight size={16} />
+                  {isSignedIn ? "Open Business Dashboard" : "Register Your Business"}{" "}
+                  <ArrowRight size={16} />
                 </Link>
               )}
-              <a href={EXPLORE_HREF} className="lp-btn lp-btn-ghost">
-                Explore Platform
-              </a>
+              <Link href={BOOK_HREF} className="lp-btn lp-btn-ghost">
+                Get a Digital Token
+              </Link>
             </div>
           </div>
         </section>
@@ -803,13 +919,13 @@ function FeatureVisual({ kind }: { kind: Visual }) {
     return (
       <div className="fv fv-ai" aria-hidden="true">
         <div className="fv-prompt">
-          “Token #A-104 · General Consultation · 10:30 AM Slot · Est. 6 min wait”
+          “CityCare Clinic · Token #C1-004 · General Consultation · Est. 8 min wait”
           <span className="fv-caret" />
         </div>
         <div className="fv-chips">
           <span style={{ ["--c" as string]: "#6366f1" }}>Digital Token Issued</span>
-          <span style={{ ["--c" as string]: "#10b981" }}>Counter 2 Assigned</span>
-          <span style={{ ["--c" as string]: "#fbbf24" }}>Live Updates On</span>
+          <span style={{ ["--c" as string]: "#10b981" }}>Counter 1 Assigned</span>
+          <span style={{ ["--c" as string]: "#fbbf24" }}>Live Status Ready</span>
         </div>
       </div>
     );
@@ -819,12 +935,12 @@ function FeatureVisual({ kind }: { kind: Visual }) {
       <div className="fv fv-rerun" aria-hidden="true">
         <div className="fv-rr-row fv-rr-reused">
           <span className="fv-dot fv-success" />
-          Counter 1 · Registration — Serving #A-101
+          Counter 1 · Now Serving #C1-002
         </div>
         <div className="fv-rr-row fv-rr-active">
           <span className="fv-dot fv-success" />
-          Counter 2 · Consultation
-          <span className="fv-rr-btn">Active</span>
+          Your Token #C1-004 · 1 ahead
+          <span className="fv-rr-btn">Position #2</span>
         </div>
       </div>
     );
@@ -832,7 +948,7 @@ function FeatureVisual({ kind }: { kind: Visual }) {
   if (kind === "scoring") {
     return (
       <div className="fv fv-parallel" aria-hidden="true">
-        {[80, 73, 84].map((w, i) => (
+        {[80, 62, 44].map((w, i) => (
           <div key={i} className="fv-bar">
             <span style={{ width: `${w}%`, animationDelay: `${i * 0.35}s` }} />
           </div>
@@ -842,8 +958,8 @@ function FeatureVisual({ kind }: { kind: Visual }) {
   }
   if (kind === "explanations") {
     const rows: [string, string, string, string][] = [
-      ["Token #A-104", "success", "Counter 2 · 2 ahead · Est. 6 min", "Next Up"],
-      ["Token #B-209", "partial", "Counter 1 · Scheduled 11:15 AM", "Waiting"],
+      ["Token #C1-002", "success", "Counter 1 · Serving now", "Complete"],
+      ["Token #C1-003", "partial", "Counter 1 · Next in queue", "Call Next"],
     ];
     return (
       <div className="fv fv-history" aria-hidden="true">
@@ -852,7 +968,7 @@ function FeatureVisual({ kind }: { kind: Visual }) {
             <span className={`fv-dot fv-${status}`} />
             <strong>{name}</strong>
             <span className={`fv-badge fv-${status}`}>
-              {status === "success" ? "Active" : "Queued"}
+              {status === "success" ? "Called" : "Waiting"}
             </span>
             <span className="fv-run-meta">{meta}</span>
             <span className="fv-run-time">{score}</span>
@@ -866,12 +982,12 @@ function FeatureVisual({ kind }: { kind: Visual }) {
       <div className="fv fv-rerun" aria-hidden="true">
         <div className="fv-rr-row fv-rr-reused">
           <span className="fv-dot fv-success" />
-          Counter 2 · Serving #A-103 · 14 served today
+          Counter 1 · General OPD · Active
         </div>
         <div className="fv-rr-row fv-rr-active">
           <span className="fv-dot fv-partial" />
-          Next in queue: #A-104
-          <span className="fv-rr-tag">Call Next</span>
+          Counter 2 · Billing Desk
+          <span className="fv-rr-tag">Pause / Resume</span>
         </div>
       </div>
     );
@@ -881,13 +997,13 @@ function FeatureVisual({ kind }: { kind: Visual }) {
       <div className="fv fv-rerun" aria-hidden="true">
         <div className="fv-rr-row fv-rr-reused">
           <span className="fv-dot fv-success" />
-          Visitor #A-104 checked in on time
-          <span className="fv-rr-tag">Ready</span>
+          Today&apos;s Tokens · Waiting &amp; Serving
+          <span className="fv-rr-tag">Live</span>
         </div>
         <div className="fv-rr-row fv-rr-active">
           <span className="fv-dot fv-success" />
-          Arrival Confirmation
-          <span className="fv-rr-btn">Confirmed</span>
+          Completed &amp; Skipped Totals
+          <span className="fv-rr-btn">Overview</span>
         </div>
       </div>
     );
@@ -896,8 +1012,8 @@ function FeatureVisual({ kind }: { kind: Visual }) {
     return (
       <div className="fv fv-wires" aria-hidden="true">
         {[
-          ["Appointment Slots & Buffers", "#34d399"],
-          ["Walk-In & Priority Lanes", "#818cf8"],
+          ["Clinics & Hospitals", "#34d399"],
+          ["Salons, Banks & Service Desks", "#818cf8"],
         ].map(([label, color]) => (
           <div key={label} className="fv-wire-row">
             <span className="fv-port" style={{ background: color }} />
@@ -906,7 +1022,7 @@ function FeatureVisual({ kind }: { kind: Visual }) {
             <span className="fv-wire-label">{label}</span>
           </div>
         ))}
-        <div className="fv-refuse">Balanced slots prevent counter overbooking.</div>
+        <div className="fv-refuse">Works across healthcare, grooming, finance &amp; civic desks.</div>
       </div>
     );
   }
@@ -914,15 +1030,15 @@ function FeatureVisual({ kind }: { kind: Visual }) {
     <div className="fv fv-history" aria-hidden="true">
       <div className="fv-run">
         <span className="fv-dot fv-success" />
-        <strong>Average Wait Time</strong>
-        <span className="fv-run-meta">Counters 1 &amp; 2 · Today</span>
-        <span className="fv-run-time">6 min</span>
+        <strong>CityCare Clinic</strong>
+        <span className="fv-run-meta">Private services, counters &amp; staff</span>
+        <span className="fv-run-time">Isolated</span>
       </div>
       <div className="fv-run">
         <span className="fv-dot fv-success" />
-        <strong>On-Time Check-Ins</strong>
-        <span className="fv-run-meta">Scheduled appointments · Today</span>
-        <span className="fv-run-time">94%</span>
+        <strong>Apex Salon</strong>
+        <span className="fv-run-meta">Separate workspace &amp; live queue</span>
+        <span className="fv-run-time">Isolated</span>
       </div>
     </div>
   );
