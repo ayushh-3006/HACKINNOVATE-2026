@@ -49,7 +49,7 @@ QueueFlow is a multi-tenant, multi-industry Smart Digital Queue and Appointment 
 ### Customer Workflow
 1. Visit `/` or `/book` (optionally scoped via `?org=<slug>`).
 2. Select an active organization, service, and counter.
-3. Enter full name and valid Indian mobile number (`/^(?:\+91|91|0)?[6-9]\d{9}$/`) to generate a digital token (`POST /api/tokens`).
+3. Enter full name and valid Indian mobile number (`/^(?:\+91)?[6-9]\d{9}$/`, optional spaces/hyphens) to generate a digital token (`POST /api/tokens`).
 4. Open `/track/<token-uuid>` (or search by UUID / active display token) to monitor live queue position, currently called token, and ETA (polling every 7s while `WAITING` or `CALLED`).
 5. Optionally cancel a `WAITING` token from `/track/<token-uuid>` by confirming the registered booking mobile number.
 
