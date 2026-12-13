@@ -43,11 +43,35 @@ const PAGE_LIMIT = 10;
 export default function StaffDashboardClient() {
   if (!HAS_CLERK_KEY) {
     return (
-      <StaffDashboardView
-        isAuthLoaded
-        isSignedIn
-        getToken={async () => null}
-      />
+      <StaffShell
+        activeSection="overview"
+        onSelectSection={() => {}}
+        waitingCount={0}
+        activeCountersCount={0}
+        staffProfile={null}
+      >
+        <StateNotice
+          kind="error"
+          title="Staff authentication is unavailable"
+          message="Clerk authentication keys are not configured for this environment. Protected staff routes remain locked."
+          action={
+            <div className="flex flex-wrap gap-2">
+              <Link
+                href="/queue"
+                className="rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/10"
+              >
+                Open Public Queue
+              </Link>
+              <Link
+                href="/"
+                className="rounded-xl bg-white px-3.5 py-2 text-xs font-semibold text-[#050505] hover:bg-white/90"
+              >
+                Back to Home
+              </Link>
+            </div>
+          }
+        />
+      </StaffShell>
     );
   }
   return <ClerkStaffDashboard />;

@@ -17,6 +17,18 @@ const clerkProxyHandler = clerkMiddleware(async (auth, req) => {
 
 export default function proxy(req: NextRequest, event: Parameters<typeof clerkProxyHandler>[1]) {
   if (!HAS_CLERK_KEYS) {
+    if (isProtectedStaffPath(req.nextUrl.pathname)) {
+      return new NextResponse(
+        "Staff authentication is unavailable because Clerk configuration is missing.",
+        {
+          status: 503,
+          headers: {
+            "Content-Type": "text/plain; charset=utf-8",
+            "Cache-Control": "no-store",
+          },
+        }
+      );
+    }
     return NextResponse.next();
   }
   return clerkProxyHandler(req, event);

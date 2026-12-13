@@ -4,6 +4,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.allowedOrigins = exports.env = void 0;
+exports.parseCorsOrigins = parseCorsOrigins;
 const dotenv_1 = __importDefault(require("dotenv"));
 const zod_1 = require("zod");
 dotenv_1.default.config();
@@ -22,10 +23,36 @@ if (!parsed.success) {
     process.exit(1);
 }
 exports.env = parsed.data;
-const configuredOrigins = exports.env.CORS_ORIGIN.split(",")
-    .map((origin) => origin.trim().replace(/\/$/, ""))
-    .filter(Boolean);
-const devLocalOrigins = ["http://localhost:3000", "http://127.0.0.1:3000"];
-exports.allowedOrigins = exports.env.NODE_ENV === "development"
-    ? Array.from(new Set([...configuredOrigins, ...devLocalOrigins]))
-    : configuredOrigins;
+function parseCorsOrigins(rawOrigins, nodeEnv) {
+    const validOrigins = [];
+    for (const part of rawOrigins.split(",")) {
+        const trimmed = part.trim().replace(/\/+$/, "");
+        if (!trimmed)
+            continue;
+        if (trimmed === "*") {
+            console.warn("[CORS] Ignoring wildcard '*' origin because credentialed CORS requests do not allow wildcards.");
+            continue;
+        }
+        try {
+            const url = new URL(trimmed);
+            if (url.protocol !== "http:" && url.protocol !== "https:") {
+                console.warn(`[CORS] Ignoring non-HTTP origin: ${trimmed}`);
+                continue;
+            }
+            if (!validOrigins.includes(url.origin)) {
+                validOrigins.push(url.origin);
+            }
+        }
+        catch {
+            console.warn(`[CORS] Ignoring malformed origin entry: ${trimmed}`);
+        }
+    }
+    if (nodeEnv === "development" && !validOrigins.includes("http://localhost:3000")) {
+        validOrigins.push("http://localhost:3000");
+    }
+    return validOrigins;
+}
+exports.allowedOrigins = parseCorsOrigins(exports.env.CORS_ORIGIN, exports.env.NODE_ENV);
+if (exports.env.NODE_ENV === "production" && exports.allowedOrigins.length === 0) {
+    console.warn("[CORS] Warning: CORS_ORIGIN resolved to no valid origins in production; browser requests will be rejected.");
+}

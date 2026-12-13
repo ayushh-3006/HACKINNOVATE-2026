@@ -22,13 +22,45 @@ if (!parsed.success) {
 
 export const env = parsed.data;
 
-const configuredOrigins = env.CORS_ORIGIN.split(",")
-  .map((origin) => origin.trim().replace(/\/$/, ""))
-  .filter(Boolean);
+export function parseCorsOrigins(rawOrigins: string, nodeEnv: string): string[] {
+  const validOrigins: string[] = [];
 
-const devLocalOrigins = ["http://localhost:3000", "http://127.0.0.1:3000"];
+  for (const part of rawOrigins.split(",")) {
+    const trimmed = part.trim().replace(/\/+$/, "");
+    if (!trimmed) continue;
 
-export const allowedOrigins =
-  env.NODE_ENV === "development"
-    ? Array.from(new Set([...configuredOrigins, ...devLocalOrigins]))
-    : configuredOrigins;
+    if (trimmed === "*") {
+      console.warn(
+        "[CORS] Ignoring wildcard '*' origin because credentialed CORS requests do not allow wildcards."
+      );
+      continue;
+    }
+
+    try {
+      const url = new URL(trimmed);
+      if (url.protocol !== "http:" && url.protocol !== "https:") {
+        console.warn(`[CORS] Ignoring non-HTTP origin: ${trimmed}`);
+        continue;
+      }
+      if (!validOrigins.includes(url.origin)) {
+        validOrigins.push(url.origin);
+      }
+    } catch {
+      console.warn(`[CORS] Ignoring malformed origin entry: ${trimmed}`);
+    }
+  }
+
+  if (nodeEnv === "development" && !validOrigins.includes("http://localhost:3000")) {
+    validOrigins.push("http://localhost:3000");
+  }
+
+  return validOrigins;
+}
+
+export const allowedOrigins = parseCorsOrigins(env.CORS_ORIGIN, env.NODE_ENV);
+
+if (env.NODE_ENV === "production" && allowedOrigins.length === 0) {
+  console.warn(
+    "[CORS] Warning: CORS_ORIGIN resolved to no valid origins in production; browser requests will be rejected."
+  );
+}

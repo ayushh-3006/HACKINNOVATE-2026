@@ -9,6 +9,7 @@ import {
 } from "../controllers/counter.controller.js";
 import { callNextTokenController } from "../controllers/queue.controller.js";
 import { requireAdmin, requireStaff } from "../middleware/auth.js";
+import { createRateLimiter } from "../middleware/rateLimit.js";
 import { validateRequest } from "../middleware/validate.js";
 import {
   assignStaffSchema,
@@ -22,13 +23,22 @@ import { organizationFilterQuerySchema } from "../validators/service.validator.j
 
 const counterRouter = Router();
 
+const publicCounterReadRateLimiter = createRateLimiter({
+  keyPrefix: "counter-read",
+  windowMs: 60 * 1000,
+  maxRequests: 180,
+  message: "Too many counter lookup requests right now. Please wait a moment and try again.",
+});
+
 counterRouter.get(
   "/",
+  publicCounterReadRateLimiter,
   validateRequest({ query: organizationFilterQuerySchema }),
   listCountersController
 );
 counterRouter.get(
   "/:id",
+  publicCounterReadRateLimiter,
   validateRequest({ params: counterIdParamSchema, query: organizationFilterQuerySchema }),
   getCounterByIdController
 );

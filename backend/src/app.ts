@@ -10,11 +10,13 @@ import { AppError } from "./utils/AppError.js";
 
 const app = express();
 
+app.set("trust proxy", 1);
 app.use(helmet());
 app.use(
   cors({
     origin: (origin, callback) => {
-      if (!origin || allowedOrigins.includes(origin)) {
+      const normalizedOrigin = origin?.trim().replace(/\/+$/, "");
+      if (!normalizedOrigin || (normalizedOrigin !== "*" && allowedOrigins.includes(normalizedOrigin))) {
         callback(null, true);
         return;
       }
