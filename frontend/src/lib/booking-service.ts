@@ -55,7 +55,7 @@ export interface BookingConfirmation {
   desk: string;
   queuePosition: number | null;
   estimatedWaitMins: number | null;
-  bookingStatus: "Confirmed · Waiting" | "Appointment Confirmed";
+  bookingStatus: string;
   appointmentPreference: AppointmentPreference;
   preferredSlotTime?: string;
   trackingUrl: string;
@@ -65,7 +65,8 @@ export interface BookingConfirmation {
 }
 
 /**
- * Loads available active services and counters from GET /api/services & GET /api/counters.
+ * Loads available active services and counters from GET /api/services & GET /api/counters
+ * when NEXT_PUBLIC_API_URL is configured; otherwise returns mock data.
  */
 export async function fetchBookingOptions(): Promise<BookingOptionsData> {
   if (IS_BACKEND_CONFIGURED) {
@@ -100,7 +101,7 @@ export async function fetchServiceCounters(
   serviceId: string
 ): Promise<ServiceCountersResult> {
   if (IS_BACKEND_CONFIGURED) {
-    const [rawService, rawCounters] = await Promise.all([
+    const [serviceDto, rawCounters] = await Promise.all([
       apiClient.get<BackendServiceDto>(`/api/services/${encodeURIComponent(serviceId)}`),
       apiClient.get<BackendCounterDto[]>(
         `/api/services/${encodeURIComponent(serviceId)}/counters`
@@ -108,19 +109,19 @@ export async function fetchServiceCounters(
     ]);
 
     const queueSnapshots = await Promise.all(
-      rawCounters.map((counter) =>
+      rawCounters.map((c) =>
         apiClient
-          .get<BackendCounterQueueDto>(`/api/queue/${encodeURIComponent(counter.id)}`)
-          .catch(() => null)
+          .get<BackendCounterQueueDto>(`/api/queue/${encodeURIComponent(c.id)}`)
+          .catch(() => undefined)
       )
     );
 
-    const counters = rawCounters.map((counter, idx) =>
-      mapBackendCounter(counter, queueSnapshots[idx] ?? undefined)
+    const counters = rawCounters.map((c, idx) =>
+      mapBackendCounter(c, queueSnapshots[idx])
     );
 
     return {
-      service: mapBackendService(rawService, rawCounters),
+      service: mapBackendService(serviceDto, rawCounters),
       counters,
     };
   }
@@ -132,24 +133,28 @@ export async function fetchServiceCounters(
   return { service, counters };
 }
 
+export const fetchCountersForService = fetchServiceCounters;
+
 /**
  * Submits POST /api/tokens ({ customerName, customerPhone, serviceId, counterId })
  * and fetches live position & wait time from GET /api/tokens/:id.
+ * Never generates fake success responses when an API request fails.
  */
 export async function submitBooking(
   payload: CreateBookingRequest
 ): Promise<BookingConfirmation> {
   if (IS_BACKEND_CONFIGURED) {
+    const sanitizedPhone = payload.mobileNumber.trim().replace(/[\s-]/g, "");
     const created = await apiClient.post<BackendTokenDto>("/api/tokens", {
-      customerName: payload.fullName,
-      customerPhone: payload.mobileNumber,
+      customerName: payload.fullName.trim(),
+      customerPhone: sanitizedPhone,
       serviceId: payload.serviceId,
       counterId: payload.counterId,
     });
 
-    const trackedDetails = await apiClient.get<BackendTokenDto>(
-      `/api/tokens/${encodeURIComponent(created.id)}`
-    );
+    const trackedDetails = await apiClient
+      .get<BackendTokenDto>(`/api/tokens/${encodeURIComponent(created.id)}`)
+      .catch(() => created);
 
     return {
       tokenNumber: created.displayToken,
@@ -160,11 +165,11 @@ export async function submitBooking(
       desk: `Counter #${trackedDetails.counter.counterNumber}`,
       queuePosition: trackedDetails.queuePosition ?? null,
       estimatedWaitMins: trackedDetails.estimatedWaitMinutes ?? null,
-      bookingStatus: "Confirmed · Waiting",
+      bookingStatus: created.status,
       appointmentPreference: "walk-in",
       trackingUrl: `/track/${created.id}`,
       fullName: trackedDetails.customerName,
-      mobileNumber: payload.mobileNumber,
+      mobileNumber: sanitizedPhone,
       issuedAt: new Date(created.createdAt).toLocaleTimeString([], {
         hour: "2-digit",
         minute: "2-digit",
@@ -204,7 +209,7 @@ export async function submitBooking(
     bookingStatus:
       payload.appointmentPreference === "appointment"
         ? "Appointment Confirmed"
-        : "Confirmed · Waiting",
+        : "WAITING",
     appointmentPreference: payload.appointmentPreference,
     preferredSlotTime: token.slotTime,
     trackingUrl: `/track/${token.tokenId}`,

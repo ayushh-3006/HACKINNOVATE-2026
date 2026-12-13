@@ -1,36 +1,106 @@
 import { IS_BACKEND_CONFIGURED, apiClient } from "@/lib/api";
-import type {
-  BackendCounterDto,
-  BackendDashboardCountersResponseDto,
-  BackendDashboardOverviewDto,
-  BackendRecentTokensResponseDto,
-  BackendServiceDto,
-  BackendStaffProfileDto,
-  BackendTokenDto,
-  BackendTokenStatus,
+import {
+  mapBackendTokenStatus,
+  type BackendCounterDto,
+  type BackendDashboardCounterSnapshotDto,
+  type BackendDashboardCountersDto,
+  type BackendDashboardOverviewDto,
+  type BackendDashboardRecentTokensDto,
+  type BackendServiceDto,
+  type BackendStaffProfileDto,
+  type BackendStaffRole,
+  type BackendTokenDto,
+  type BackendTokenStatus,
 } from "@/lib/backend-types";
+import {
+  INITIAL_COUNTERS,
+  INITIAL_TOKENS,
+  SERVICES,
+  type TokenStatus,
+} from "@/lib/queue-mock";
 
 export interface StaffProfileInfo {
   id?: string;
   name: string;
-  role: string;
+  email?: string;
+  role: BackendStaffRole | string;
   initials: string;
 }
 
-export interface RecentTokensFilterQuery {
+export interface StaffDashboardOverview {
+  dateRange: { from: string; to: string };
+  totalTokens: number;
+  waitingTokens: number;
+  servingTokens: number;
+  completedTokens: number;
+  skippedTokens: number;
+  activeServices: number;
+  activeCounters: number;
+  activeStaff: number;
+}
+
+export interface StaffCounterSnapshot {
+  counterId: string;
+  counterName: string;
+  counterNumber: number;
+  serviceName: string;
+  assignedStaffName: string | null;
+  currentCalledToken: {
+    id: string;
+    tokenNumber: number;
+    displayToken: string;
+    customerName: string;
+    status: TokenStatus;
+    calledAt: string | null;
+  } | null;
+  waitingTokens: number;
+  completedTokens: number;
+  skippedTokens: number;
+  averageServiceMinutes: number;
+  isActive: boolean;
+}
+
+export interface StaffRecentTokenItem {
+  id: string;
+  displayToken: string;
+  customerName: string;
+  status: TokenStatus;
+  backendStatus: BackendTokenStatus;
+  serviceName: string;
+  counterName: string;
+  createdAt: string;
+}
+
+export interface StaffRecentTokensPage {
+  items: StaffRecentTokenItem[];
+  pagination: {
+    page: number;
+    limit: number;
+    totalItems: number;
+    totalPages: number;
+  };
+}
+
+export interface StaffServiceOption {
+  id: string;
+  name: string;
+}
+
+export interface RecentTokensFilterParams {
   page?: number;
   limit?: number;
-  status?: BackendTokenStatus | "all";
+  status?: BackendTokenStatus | "ALL";
   counterId?: string;
   serviceId?: string;
 }
 
 export interface StaffDashboardBundle {
-  staffProfile: BackendStaffProfileDto;
-  overview: BackendDashboardOverviewDto;
-  countersSnapshot: BackendDashboardCountersResponseDto;
-  recentTokens: BackendRecentTokensResponseDto;
-  services: BackendServiceDto[];
+  staffProfile: StaffProfileInfo | null;
+  overview: StaffDashboardOverview;
+  counters: StaffCounterSnapshot[];
+  recentTokens: StaffRecentTokensPage;
+  services: StaffServiceOption[];
+  dataSource: "api" | "mock";
 }
 
 export const DEFAULT_STAFF_PROFILE: StaffProfileInfo = {
@@ -39,93 +109,243 @@ export const DEFAULT_STAFF_PROFILE: StaffProfileInfo = {
   initials: "SM",
 };
 
-export function formatStaffInitials(name: string): string {
+export function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "QF";
+  if (parts.length === 0) return "ST";
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
-export async function fetchStaffDashboardBundle(
-  authToken: string,
-  recentQuery: RecentTokensFilterQuery = {},
-  dateRange?: { from?: string; to?: string }
-): Promise<StaffDashboardBundle> {
-  const rangeParams = new URLSearchParams();
-  if (dateRange?.from) rangeParams.set("from", dateRange.from);
-  if (dateRange?.to) rangeParams.set("to", dateRange.to);
-  const rangeSuffix = rangeParams.toString() ? `?${rangeParams.toString()}` : "";
+export const formatStaffInitials = getInitials;
 
-  const recentParams = new URLSearchParams();
-  recentParams.set("page", String(recentQuery.page ?? 1));
-  recentParams.set("limit", String(recentQuery.limit ?? 10));
-  if (recentQuery.status && recentQuery.status !== "all") {
-    recentParams.set("status", recentQuery.status);
-  }
-  if (recentQuery.counterId && recentQuery.counterId !== "all") {
-    recentParams.set("counterId", recentQuery.counterId);
-  }
-  if (recentQuery.serviceId && recentQuery.serviceId !== "all") {
-    recentParams.set("serviceId", recentQuery.serviceId);
+function mapCounterSnapshot(dto: BackendDashboardCounterSnapshotDto): StaffCounterSnapshot {
+  return {
+    counterId: dto.counterId,
+    counterName: dto.counterName,
+    counterNumber: dto.counterNumber,
+    serviceName: dto.serviceName,
+    assignedStaffName: dto.assignedStaffName,
+    currentCalledToken: dto.currentCalledToken
+      ? {
+          ...dto.currentCalledToken,
+          status: mapBackendTokenStatus(dto.currentCalledToken.status),
+        }
+      : null,
+    waitingTokens: dto.waitingTokens,
+    completedTokens: dto.completedTokens,
+    skippedTokens: dto.skippedTokens,
+    averageServiceMinutes: dto.averageServiceMinutes,
+    isActive: true,
+  };
+}
+
+function buildRecentTokensQueryString(params: RecentTokensFilterParams): string {
+  const search = new URLSearchParams();
+  search.set("page", String(params.page ?? 1));
+  search.set("limit", String(params.limit ?? 10));
+  if (params.status && params.status !== "ALL") search.set("status", params.status);
+  if (params.counterId && params.counterId !== "all") search.set("counterId", params.counterId);
+  if (params.serviceId && params.serviceId !== "all") search.set("serviceId", params.serviceId);
+  return `?${search.toString()}`;
+}
+
+export async function fetchStaffProfile(
+  authToken: string | null | undefined
+): Promise<StaffProfileInfo | null> {
+  if (!IS_BACKEND_CONFIGURED) {
+    return {
+      name: "Raghav Rao",
+      role: "STAFF",
+      initials: "RR",
+    };
   }
 
-  const [staffProfile, overview, countersSnapshot, recentTokens, services] =
-    await Promise.all([
-      apiClient.get<BackendStaffProfileDto>("/api/staff/me", { token: authToken }),
-      apiClient.get<BackendDashboardOverviewDto>(
-        `/api/dashboard/overview${rangeSuffix}`,
-        { token: authToken }
-      ),
-      apiClient.get<BackendDashboardCountersResponseDto>(
-        `/api/dashboard/counters${rangeSuffix}`,
-        { token: authToken }
-      ),
-      apiClient.get<BackendRecentTokensResponseDto>(
-        `/api/dashboard/recent-tokens?${recentParams.toString()}`,
-        { token: authToken }
-      ),
-      apiClient.get<BackendServiceDto[]>("/api/services"),
-    ]);
+  const dto = await apiClient.get<BackendStaffProfileDto>("/api/staff/me", {
+    token: authToken,
+  });
 
   return {
-    staffProfile,
-    overview,
-    countersSnapshot,
-    recentTokens,
-    services,
+    id: dto.id,
+    name: dto.name,
+    email: dto.email,
+    role: dto.role,
+    initials: getInitials(dto.name),
   };
 }
 
 export async function fetchRecentTokensPage(
-  authToken: string,
-  recentQuery: RecentTokensFilterQuery
-): Promise<BackendRecentTokensResponseDto> {
-  const recentParams = new URLSearchParams();
-  recentParams.set("page", String(recentQuery.page ?? 1));
-  recentParams.set("limit", String(recentQuery.limit ?? 10));
-  if (recentQuery.status && recentQuery.status !== "all") {
-    recentParams.set("status", recentQuery.status);
-  }
-  if (recentQuery.counterId && recentQuery.counterId !== "all") {
-    recentParams.set("counterId", recentQuery.counterId);
-  }
-  if (recentQuery.serviceId && recentQuery.serviceId !== "all") {
-    recentParams.set("serviceId", recentQuery.serviceId);
+  params: RecentTokensFilterParams,
+  authToken: string | null | undefined
+): Promise<StaffRecentTokensPage> {
+  if (IS_BACKEND_CONFIGURED) {
+    const qs = buildRecentTokensQueryString(params);
+    const dto = await apiClient.get<BackendDashboardRecentTokensDto>(
+      `/api/dashboard/recent-tokens${qs}`,
+      { token: authToken }
+    );
+
+    return {
+      items: dto.items.map((item) => ({
+        id: item.id,
+        displayToken: item.displayToken,
+        customerName: item.customerName,
+        status: mapBackendTokenStatus(item.status),
+        backendStatus: item.status,
+        serviceName: item.serviceName,
+        counterName: item.counterName,
+        createdAt: item.createdAt,
+      })),
+      pagination: dto.pagination,
+    };
   }
 
-  return apiClient.get<BackendRecentTokensResponseDto>(
-    `/api/dashboard/recent-tokens?${recentParams.toString()}`,
-    { token: authToken }
-  );
+  const mapped: StaffRecentTokenItem[] = INITIAL_TOKENS.map((t) => {
+    const backendStatus: BackendTokenStatus =
+      t.status === "called" || t.status === "serving"
+        ? "CALLED"
+        : t.status === "completed"
+          ? "COMPLETED"
+          : t.status === "skipped" || t.status === "cancelled"
+            ? "SKIPPED"
+            : "WAITING";
+
+    return {
+      id: t.tokenId,
+      displayToken: t.tokenId,
+      customerName: t.visitorName,
+      status: mapBackendTokenStatus(backendStatus),
+      backendStatus,
+      serviceName: t.serviceName,
+      counterName: t.counterName,
+      createdAt: new Date().toISOString(),
+    };
+  });
+
+  const filtered = mapped.filter((item) => {
+    if (params.status && params.status !== "ALL" && item.backendStatus !== params.status) {
+      return false;
+    }
+    if (params.counterId && params.counterId !== "all") {
+      const counter = INITIAL_COUNTERS.find((c) => c.id === params.counterId);
+      if (counter && item.counterName !== counter.name) return false;
+    }
+    if (params.serviceId && params.serviceId !== "all") {
+      const service = SERVICES.find((s) => s.id === params.serviceId);
+      if (service && item.serviceName !== service.name) return false;
+    }
+    return true;
+  });
+
+  const limit = params.limit ?? 10;
+  const page = params.page ?? 1;
+  const totalItems = filtered.length;
+  const totalPages = totalItems === 0 ? 0 : Math.ceil(totalItems / limit);
+  const start = (page - 1) * limit;
+
+  return {
+    items: filtered.slice(start, start + limit),
+    pagination: { page, limit, totalItems, totalPages },
+  };
+}
+
+export async function fetchStaffDashboardBundle(
+  filters: RecentTokensFilterParams,
+  authToken: string | null | undefined,
+  dateRange?: { from?: string; to?: string }
+): Promise<StaffDashboardBundle> {
+  if (IS_BACKEND_CONFIGURED) {
+    const rangeParams = new URLSearchParams();
+    if (dateRange?.from) rangeParams.set("from", dateRange.from);
+    if (dateRange?.to) rangeParams.set("to", dateRange.to);
+    const rangeSuffix = rangeParams.toString() ? `?${rangeParams.toString()}` : "";
+
+    const [staffProfile, overviewDto, countersDto, recentTokens, servicesDto] =
+      await Promise.all([
+        fetchStaffProfile(authToken),
+        apiClient.get<BackendDashboardOverviewDto>(
+          `/api/dashboard/overview${rangeSuffix}`,
+          { token: authToken }
+        ),
+        apiClient.get<BackendDashboardCountersDto>(
+          `/api/dashboard/counters${rangeSuffix}`,
+          { token: authToken }
+        ),
+        fetchRecentTokensPage(filters, authToken),
+        apiClient.get<BackendServiceDto[]>("/api/services").catch(() => []),
+      ]);
+
+    return {
+      staffProfile,
+      overview: overviewDto,
+      counters: countersDto.counters.map(mapCounterSnapshot),
+      recentTokens,
+      services: servicesDto.map((s) => ({ id: s.id, name: s.name })),
+      dataSource: "api",
+    };
+  }
+
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  const today = new Date().toISOString().slice(0, 10);
+  const recentTokens = await fetchRecentTokensPage(filters, null);
+
+  return {
+    staffProfile: {
+      name: "Raghav Rao",
+      role: "STAFF",
+      initials: "RR",
+    },
+    overview: {
+      dateRange: { from: today, to: today },
+      totalTokens: INITIAL_TOKENS.length,
+      waitingTokens: INITIAL_TOKENS.filter((t) => t.status === "waiting" || t.status === "next")
+        .length,
+      servingTokens: INITIAL_TOKENS.filter(
+        (t) => t.status === "called" || t.status === "serving"
+      ).length,
+      completedTokens: INITIAL_TOKENS.filter((t) => t.status === "completed").length,
+      skippedTokens: INITIAL_TOKENS.filter((t) => t.status === "skipped").length,
+      activeServices: SERVICES.length,
+      activeCounters: INITIAL_COUNTERS.filter((c) => c.status === "active").length,
+      activeStaff: 4,
+    },
+    counters: INITIAL_COUNTERS.map((c, idx) => {
+      const serving = INITIAL_TOKENS.find(
+        (t) => t.counterId === c.id && (t.status === "serving" || t.status === "called")
+      );
+      return {
+        counterId: c.id,
+        counterName: c.name,
+        counterNumber: idx + 1,
+        serviceName: c.serviceName,
+        assignedStaffName: c.staffName,
+        currentCalledToken: serving
+          ? {
+              id: serving.tokenId,
+              tokenNumber: idx + 101,
+              displayToken: serving.tokenId,
+              customerName: serving.visitorName,
+              status: "called",
+              calledAt: new Date().toISOString(),
+            }
+          : null,
+        waitingTokens: c.waitingCount,
+        completedTokens: c.servedToday,
+        skippedTokens: 0,
+        averageServiceMinutes: c.avgServiceMins,
+        isActive: c.status === "active",
+      };
+    }),
+    recentTokens,
+    services: SERVICES.map((s) => ({ id: s.id, name: s.name })),
+    dataSource: "mock",
+  };
 }
 
 export async function requestCallNextToken(
   counterId: string,
-  authToken: string
-): Promise<BackendTokenDto> {
-  if (!IS_BACKEND_CONFIGURED) {
-    throw new Error("Backend API URL is not configured.");
-  }
+  authToken: string | null | undefined
+): Promise<BackendTokenDto | null> {
+  if (!IS_BACKEND_CONFIGURED) return null;
   return apiClient.post<BackendTokenDto>(
     `/api/counters/${encodeURIComponent(counterId)}/call-next`,
     undefined,
@@ -135,11 +355,9 @@ export async function requestCallNextToken(
 
 export async function requestCompleteToken(
   tokenId: string,
-  authToken: string
-): Promise<BackendTokenDto> {
-  if (!IS_BACKEND_CONFIGURED) {
-    throw new Error("Backend API URL is not configured.");
-  }
+  authToken: string | null | undefined
+): Promise<BackendTokenDto | null> {
+  if (!IS_BACKEND_CONFIGURED) return null;
   return apiClient.post<BackendTokenDto>(
     `/api/tokens/${encodeURIComponent(tokenId)}/complete`,
     undefined,
@@ -149,11 +367,9 @@ export async function requestCompleteToken(
 
 export async function requestSkipToken(
   tokenId: string,
-  authToken: string
-): Promise<BackendTokenDto> {
-  if (!IS_BACKEND_CONFIGURED) {
-    throw new Error("Backend API URL is not configured.");
-  }
+  authToken: string | null | undefined
+): Promise<BackendTokenDto | null> {
+  if (!IS_BACKEND_CONFIGURED) return null;
   return apiClient.post<BackendTokenDto>(
     `/api/tokens/${encodeURIComponent(tokenId)}/skip`,
     undefined,
@@ -161,17 +377,17 @@ export async function requestSkipToken(
   );
 }
 
-export async function requestToggleCounter(
+export async function requestUpdateCounterStatus(
   counterId: string,
-  nextIsActive: boolean,
-  authToken: string
-): Promise<BackendCounterDto> {
-  if (!IS_BACKEND_CONFIGURED) {
-    throw new Error("Backend API URL is not configured.");
-  }
+  isActive: boolean,
+  authToken: string | null | undefined
+): Promise<BackendCounterDto | null> {
+  if (!IS_BACKEND_CONFIGURED) return null;
   return apiClient.patch<BackendCounterDto>(
     `/api/counters/${encodeURIComponent(counterId)}/status`,
-    { isActive: nextIsActive },
+    { isActive },
     { token: authToken }
   );
 }
+
+export const requestToggleCounter = requestUpdateCounterStatus;

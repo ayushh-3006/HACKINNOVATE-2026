@@ -8,13 +8,18 @@ import {
   ArrowRight,
   Check,
   Clock,
+  Copy,
   History,
   Lock,
   MonitorCheck,
+  Pause,
+  Play,
   RefreshCw,
   Search,
+  SkipForward,
   Ticket,
   Tv,
+  XCircle,
 } from "lucide-react";
 import PublicShell from "@/components/layout/PublicShell";
 import { StatTile, StateNotice, StatusBadge, SurfaceCard } from "@/components/ui/QueuePrimitives";
@@ -26,12 +31,25 @@ import {
   type BackendTokenHistoryEventDto,
 } from "@/lib/backend-types";
 import {
+  cancelCustomerToken,
   fetchTrackedTokenDetails,
+  refreshLiveQueue,
+  stepSimulatedQueue,
+  toggleSimulation,
   useLiveQueueSnapshot,
 } from "@/lib/live-queue-service";
 import { findTokenById, normalizeTokenId, type TokenStatus } from "@/lib/queue-mock";
 
 const HAS_CLERK_KEY = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
+const LIVE_POLL_INTERVAL_MS = 7000;
+
+const SAMPLE_IDS = [
+  { id: "A-104", hint: "Waiting" },
+  { id: "A-103", hint: "Called" },
+  { id: "A-102", hint: "Serving" },
+  { id: "A-101", hint: "Completed" },
+  { id: "C-300", hint: "Skipped" },
+];
 
 const PROGRESS_STAGES: { key: string; label: string }[] = [
   { key: "joined", label: "Booked" },
@@ -133,16 +151,14 @@ function ApiTrackTokenView({
     "unauthenticated" | "forbidden" | "granted"
   >("unauthenticated");
   const [isLoading, setIsLoading] = useState(Boolean(decodedInput));
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; status?: number } | null>(null);
   const [lastUpdatedLabel, setLastUpdatedLabel] = useState("—");
   const [manualTick, setManualTick] = useState(0);
+  const [copiedId, setCopiedId] = useState(false);
 
   const loadToken = useCallback(
     async (signal?: AbortSignal) => {
-      if (!decodedInput) {
-        setIsLoading(false);
-        return;
-      }
+      if (!decodedInput) return;
 
       try {
         let authToken: string | null = null;
@@ -174,8 +190,8 @@ function ApiTrackTokenView({
         setHistory([]);
         setError(
           err instanceof ApiError
-            ? err.message
-            : "Unable to load live token tracking details."
+            ? { message: err.message, status: err.status }
+            : { message: "Unable to load live token tracking details." }
         );
       } finally {
         if (!signal?.aborted) {
@@ -188,22 +204,18 @@ function ApiTrackTokenView({
 
   // Initial load + manual refresh
   useEffect(() => {
-    if (!decodedInput) {
-      return;
-    }
-
+    if (!decodedInput) return;
     const controller = new AbortController();
-    async function runInitialLoad() {
-      await loadToken(controller.signal);
-    }
-    void runInitialLoad();
-
+    const timer = window.setTimeout(() => {
+      void loadToken(controller.signal);
+    }, 0);
     return () => {
+      window.clearTimeout(timer);
       controller.abort();
     };
   }, [decodedInput, manualTick, loadToken]);
 
-  // Poll only while token is WAITING or CALLED; stop automatically when COMPLETED or SKIPPED
+  // Poll ONLY while token is WAITING or CALLED; stop automatically when COMPLETED or SKIPPED
   const shouldPoll = Boolean(
     decodedInput &&
       token &&
@@ -212,11 +224,10 @@ function ApiTrackTokenView({
 
   useEffect(() => {
     if (!shouldPoll) return;
-
     const controller = new AbortController();
     const timer = window.setInterval(() => {
       void loadToken(controller.signal);
-    }, 7000);
+    }, LIVE_POLL_INTERVAL_MS);
 
     return () => {
       window.clearInterval(timer);
@@ -229,6 +240,23 @@ function ApiTrackTokenView({
     const cleaned = lookupInput.trim().replace(/^#/, "");
     if (!cleaned) return;
     router.push(`/track/${encodeURIComponent(cleaned)}`);
+  }
+
+  function handleManualRefresh() {
+    setIsLoading(true);
+    setError(null);
+    setManualTick((t) => t + 1);
+  }
+
+  async function handleCopyUuid() {
+    if (!token) return;
+    try {
+      await navigator.clipboard.writeText(token.id);
+      setCopiedId(true);
+      window.setTimeout(() => setCopiedId(false), 2000);
+    } catch {
+      setCopiedId(false);
+    }
   }
 
   const uiStatus: TokenStatus = token ? mapBackendTokenStatus(token.status) : "waiting";
@@ -274,12 +302,12 @@ function ApiTrackTokenView({
                 Track Your Live Queue Position
               </h1>
               <p className="mt-1 text-xs text-white/60 sm:text-sm">
-                Enter your Token ID (UUID) or display code from your booking · Last synced{" "}
+                Enter your Token UUID (or active counter token like C1-001) · Last updated{" "}
                 {lastUpdatedLabel}
               </p>
             </div>
 
-            <form onSubmit={handleLookup} className="flex w-full max-w-sm items-center gap-2">
+            <form onSubmit={handleLookup} className="flex w-full max-w-md items-center gap-2">
               <div className="relative flex-1">
                 <Search
                   size={14}
@@ -289,8 +317,8 @@ function ApiTrackTokenView({
                   type="text"
                   value={lookupInput}
                   onChange={(e) => setLookupInput(e.target.value)}
-                  placeholder="Token UUID or C1-001"
-                  aria-label="Token ID"
+                  placeholder="Enter Token UUID or active code (e.g. C1-001)"
+                  aria-label="Token UUID or active display token"
                   className="h-10 w-full rounded-xl border border-white/12 bg-[#15151b] pl-9 pr-3 font-mono text-xs text-white placeholder:font-sans placeholder:text-white/35 focus:border-indigo-400 focus:outline-none"
                 />
               </div>
@@ -307,21 +335,21 @@ function ApiTrackTokenView({
         {!decodedInput ? (
           <StateNotice
             kind="empty"
-            title="Enter a Token ID to track"
-            message="Paste the tracking UUID from your booking confirmation, or pick an active token from the Live Queue Board."
+            title="Enter a token reference to track"
+            message="Paste the Token UUID from your booking confirmation (or an active display code like C1-001) to view real-time queue position and estimated wait time."
             action={
               <div className="flex flex-wrap gap-2">
-                <Link
-                  href="/queue"
-                  className="rounded-xl border border-white/15 bg-white/[0.06] px-4 py-2 text-xs font-semibold text-white hover:bg-white/10"
-                >
-                  Open Live Queue Board
-                </Link>
                 <Link
                   href="/book"
                   className="rounded-xl bg-white px-4 py-2 text-xs font-semibold text-[#050505] hover:bg-white/90"
                 >
-                  Book &amp; Get Token
+                  Book a Token
+                </Link>
+                <Link
+                  href="/queue"
+                  className="rounded-xl border border-white/15 bg-white/[0.06] px-4 py-2 text-xs font-semibold text-white hover:bg-white/10"
+                >
+                  View Public Queue
                 </Link>
               </div>
             }
@@ -329,25 +357,25 @@ function ApiTrackTokenView({
         ) : isLoading ? (
           <StateNotice
             kind="loading"
-            title="Syncing live token status"
-            message={`Fetching current queue position and wait estimate for ${decodedInput}...`}
+            title="Fetching live token status"
+            message="Checking current counter progress, queue position, and estimated wait time..."
           />
-        ) : error || !token ? (
+        ) : error ? (
           <StateNotice
             kind="error"
-            title="Token could not be loaded"
-            message={
-              error ??
-              "We could not find a token matching that ID. Check your booking confirmation or generate a new token."
+            title={
+              error.status === 404
+                ? "Token not found"
+                : error.status === 400
+                  ? "Invalid token reference"
+                  : "Unable to load token tracking"
             }
+            message={error.message}
             action={
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    setIsLoading(true);
-                    setManualTick((t) => t + 1);
-                  }}
+                  onClick={handleManualRefresh}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300/35 bg-rose-400/15 px-3.5 py-2 text-xs font-semibold text-rose-100 hover:bg-rose-400/25"
                 >
                   <RefreshCw size={13} /> Retry
@@ -356,12 +384,12 @@ function ApiTrackTokenView({
                   href="/book"
                   className="rounded-xl bg-white px-3.5 py-2 text-xs font-semibold text-[#050505] hover:bg-white/90"
                 >
-                  Get New Token
+                  Generate New Token
                 </Link>
               </div>
             }
           />
-        ) : (
+        ) : token ? (
           <div className="space-y-6">
             <SurfaceCard>
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -372,25 +400,39 @@ function ApiTrackTokenView({
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <h2 className="text-lg font-semibold text-white">{token.customerName}</h2>
-                      <StatusBadge variant={uiStatus} />
+                      <StatusBadge variant={uiStatus} label={token.status} />
                     </div>
                     <p className="mt-1 text-xs text-white/60">
-                      {token.service.name} · {token.counter.name} (Counter #
-                      {token.counter.counterNumber}) · Date {token.queueDate}
+                      {token.service.name} · {token.counter.name} (#{token.counter.counterNumber}
+                      ) · Queue Date {token.queueDate}
                     </p>
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsLoading(true);
-                    setManualTick((t) => t + 1);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-white/85 hover:bg-white/10"
-                >
-                  <RefreshCw size={13} /> Refresh
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyUuid()}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-xs font-medium text-white/85 hover:bg-white/10"
+                  >
+                    {copiedId ? (
+                      <>
+                        <Check size={13} className="text-emerald-300" /> UUID Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy size={13} /> Copy UUID
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleManualRefresh}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-white/85 hover:bg-white/10"
+                  >
+                    <RefreshCw size={13} /> Refresh
+                  </button>
+                </div>
               </div>
 
               {token.status === "CALLED" && (
@@ -399,8 +441,8 @@ function ApiTrackTokenView({
                   className="mt-4 rounded-xl border border-sky-400/40 bg-sky-500/15 px-4 py-3 text-xs font-medium text-sky-100"
                 >
                   Your token <strong className="font-mono">#{token.displayToken}</strong> has been{" "}
-                  <strong>Called</strong>. Please proceed to{" "}
-                  <strong>{token.counter.name}</strong> (Counter #{token.counter.counterNumber}).
+                  <strong>CALLED</strong>. Please proceed to{" "}
+                  <strong>{token.counter.name}</strong> (#{token.counter.counterNumber}).
                 </div>
               )}
 
@@ -412,11 +454,11 @@ function ApiTrackTokenView({
                       ? `Called to ${token.counter.name}`
                       : token.status === "COMPLETED"
                         ? "Visit completed"
-                        : token.status === "SKIPPED"
+                        : isSkipped
                           ? "Token skipped"
-                          : token.queuePosition !== null && token.queuePosition !== undefined
-                            ? `Position #${token.queuePosition} in queue`
-                            : "Waiting"}
+                          : token.queuePosition !== null
+                            ? `Queue position #${token.queuePosition}`
+                            : "Waiting in queue"}
                   </span>
                 </div>
 
@@ -470,13 +512,15 @@ function ApiTrackTokenView({
 
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <StatTile
-                label="Current Token Served"
+                label="Current Token Called"
                 value={
                   counterQueue?.calledToken
                     ? `#${counterQueue.calledToken.displayToken}`
-                    : "Idle"
+                    : token.status === "CALLED"
+                      ? `#${token.displayToken}`
+                      : "Standby"
                 }
-                hint={`${token.counter.name} · Counter #${token.counter.counterNumber}`}
+                hint={`${token.counter.name} (#${token.counter.counterNumber})`}
                 icon={<Tv size={15} />}
               />
               <StatTile
@@ -484,28 +528,29 @@ function ApiTrackTokenView({
                 value={
                   token.status === "CALLED"
                     ? "Called Now"
-                    : token.queuePosition === null || token.queuePosition === undefined
-                      ? "—"
-                      : `#${token.queuePosition} in line`
+                    : token.status === "COMPLETED"
+                      ? "Completed"
+                      : isSkipped
+                        ? "Skipped"
+                        : token.queuePosition != null
+                          ? `#${token.queuePosition}`
+                          : "—"
                 }
                 hint={
-                  token.status === "WAITING" && typeof token.queuePosition === "number"
-                    ? `${Math.max(0, token.queuePosition - 1)} ahead of you`
-                    : "Backend queue state"
+                  token.status === "WAITING" && token.queuePosition != null
+                    ? `${Math.max(0, token.queuePosition - 1)} waiting ahead`
+                    : `Status: ${token.status}`
                 }
                 icon={<Ticket size={15} />}
               />
               <StatTile
                 label="Estimated Waiting Time"
                 value={
-                  token.status === "CALLED"
-                    ? "0 min"
-                    : token.estimatedWaitMinutes === null ||
-                        token.estimatedWaitMinutes === undefined
-                      ? "—"
-                      : `~${token.estimatedWaitMinutes} min`
+                  token.estimatedWaitMinutes != null
+                    ? `${token.estimatedWaitMinutes} min`
+                    : "—"
                 }
-                hint={`Avg. ${token.counter.averageServiceMinutes} min/visit`}
+                hint="Calculated by backend queue engine"
                 icon={<Clock size={15} />}
               />
               <StatTile
@@ -519,8 +564,8 @@ function ApiTrackTokenView({
             {isSkipped && (
               <StateNotice
                 kind="empty"
-                title="This token was marked as Skipped"
-                message="Need to rejoin the queue? Generate a new digital token on the booking page."
+                title="This token was marked as SKIPPED"
+                message="You can generate a new digital token if you still need service today."
                 action={
                   <Link
                     href="/book"
@@ -532,43 +577,45 @@ function ApiTrackTokenView({
               />
             )}
 
-            {/* Chronological TokenEvent history (GET /api/tokens/:id/history) */}
+            {/* Token History Section (GET /api/tokens/:id/history) */}
             <SurfaceCard>
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-indigo-300">
-                    <History size={14} /> Token Event History
+                    <History size={14} /> Token Event Timeline
                   </div>
                   <h3 className="mt-1 text-base font-semibold text-white">
-                    Status Transitions
+                    Status Transition History
                   </h3>
                   <p className="mt-0.5 text-xs text-white/60">
-                    Chronological audit trail of status transitions from the backend.
+                    Chronological audit trail for token #{token.displayToken}.
                   </p>
                 </div>
                 <Link
                   href="/queue"
                   className="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-300 hover:text-indigo-200"
                 >
-                  Open Reception Queue Display <ArrowRight size={13} />
+                  Open Public Queue Board <ArrowRight size={13} />
                 </Link>
               </div>
 
               {historyAccess !== "granted" ? (
-                <div className="mt-4 flex items-center gap-3 rounded-xl border border-white/10 bg-[#15151b] p-4 text-xs text-white/65">
-                  <Lock size={15} className="shrink-0 text-indigo-300" />
-                  <span>
-                    {historyAccess === "unauthenticated"
-                      ? "Detailed staff transition logs are restricted to signed-in staff accounts. Public status, position, and wait estimate remain live above."
-                      : "Your account does not have staff permissions to view internal token event logs."}
-                  </span>
+                <div className="mt-4 flex items-start gap-3 rounded-xl border border-white/10 bg-[#15151b] p-4 text-xs text-white/70">
+                  <Lock size={16} className="mt-0.5 shrink-0 text-indigo-300" />
+                  <div>
+                    <div className="font-semibold text-white">Staff authorization required</div>
+                    <p className="mt-1 text-white/60">
+                      Detailed token event history is restricted to authorized staff accounts.
+                      Your live token status above remains up to date.
+                    </p>
+                  </div>
                 </div>
               ) : history.length === 0 ? (
                 <div className="mt-4">
                   <StateNotice
                     kind="empty"
                     title="No token events recorded yet"
-                    message="Status transitions will appear here in chronological order."
+                    message="Status transitions for this token will appear here once logged."
                   />
                 </div>
               ) : (
@@ -576,30 +623,23 @@ function ApiTrackTokenView({
                   <table className="w-full min-w-[520px] border-collapse text-left text-xs">
                     <thead>
                       <tr className="border-b border-white/10 bg-white/[0.02] text-[11px] font-semibold uppercase tracking-wider text-white/50">
-                        <th className="px-4 py-3">Previous Status</th>
-                        <th className="px-4 py-3">New Status</th>
-                        <th className="px-4 py-3">Staff Member</th>
-                        <th className="px-4 py-3 text-right">Timestamp</th>
+                        <th className="px-4 py-3">Timestamp</th>
+                        <th className="px-4 py-3">Transition</th>
+                        <th className="px-4 py-3 text-right">Updated By</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-white/10">
-                      {history.map((event) => (
-                        <tr key={event.id}>
-                          <td className="px-4 py-3">
-                            {event.previousStatus ? (
-                              <StatusBadge variant={mapBackendTokenStatus(event.previousStatus)} />
-                            ) : (
-                              <span className="text-white/45">Created</span>
-                            )}
+                      {history.map((ev) => (
+                        <tr key={ev.id}>
+                          <td className="px-4 py-3 font-mono text-white/75">
+                            {new Date(ev.createdAt).toLocaleString()}
                           </td>
-                          <td className="px-4 py-3">
-                            <StatusBadge variant={mapBackendTokenStatus(event.newStatus)} />
+                          <td className="px-4 py-3 text-white">
+                            {ev.previousStatus ? `${ev.previousStatus} → ` : ""}
+                            <strong>{ev.newStatus}</strong>
                           </td>
-                          <td className="px-4 py-3 text-white/80">
-                            {event.staffName ?? "Customer / System"}
-                          </td>
-                          <td className="px-4 py-3 text-right font-mono text-white/60">
-                            {new Date(event.createdAt).toLocaleString()}
+                          <td className="px-4 py-3 text-right text-white/65">
+                            {ev.staffName ?? "System / Customer"}
                           </td>
                         </tr>
                       ))}
@@ -609,19 +649,23 @@ function ApiTrackTokenView({
               )}
             </SurfaceCard>
           </div>
-        )}
+        ) : null}
       </div>
     </PublicShell>
   );
 }
 
+/**
+ * Local demo/mock tracking view used ONLY when NEXT_PUBLIC_API_URL is unset.
+ */
 function MockTrackTokenView({ rawTokenId }: { rawTokenId: string }) {
+  const normalizedId = rawTokenId ? normalizeTokenId(rawTokenId) : "";
   const router = useRouter();
-  const normalizedId = normalizeTokenId(rawTokenId || "A-104");
   const snapshot = useLiveQueueSnapshot();
   const [lookupInput, setLookupInput] = useState(normalizedId);
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  const token = findTokenById(rawTokenId || "A-104", snapshot.tokens);
+  const token = normalizedId ? findTokenById(rawTokenId, snapshot.tokens) : null;
   const counter = token
     ? snapshot.counters.find((c) => c.id === token.counterId) ?? null
     : null;
@@ -633,56 +677,259 @@ function MockTrackTokenView({ rawTokenId }: { rawTokenId: string }) {
     router.push(`/track/${encodeURIComponent(cleaned)}`);
   }
 
+  async function handleCancel() {
+    if (!token) return;
+    setActionError(null);
+    try {
+      await cancelCustomerToken(token.tokenId);
+    } catch (err: unknown) {
+      setActionError(err instanceof Error ? err.message : "Could not cancel token.");
+    }
+  }
+
+  const stageIndex = token ? getStageIndex(token.status) : -1;
+  const isSkippedOrCancelled =
+    token?.status === "skipped" || token?.status === "cancelled";
+
+  const progressPercent = !token
+    ? 0
+    : token.status === "completed"
+      ? 100
+      : token.status === "serving" || token.status === "called"
+        ? 72
+        : isSkippedOrCancelled
+          ? 0
+          : Math.max(20, 60 - token.position * 12);
+
   return (
     <PublicShell active="track">
       <div className="space-y-6">
         <SurfaceCard>
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div>
-              <h1 className="text-xl font-semibold text-white">Track Your Token</h1>
-              <p className="mt-1 text-xs text-white/60">
-                Backend API URL is not set; showing local demo state.
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-indigo-300">
+                  <Ticket size={14} /> Customer Token Tracking
+                </span>
+                <span className="rounded-full border border-indigo-400/35 bg-indigo-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-indigo-200">
+                  Demo Simulation {snapshot.simulationActive ? "Active" : "Paused"}
+                </span>
+              </div>
+              <h1 className="mt-1.5 text-xl font-semibold text-white sm:text-2xl">
+                Track Your Live Queue Position
+              </h1>
+              <p className="mt-1 text-xs text-white/60 sm:text-sm">
+                View currently serving tokens, your place in line, and updated waiting time · Last
+                updated {snapshot.lastUpdatedLabel}
               </p>
             </div>
+
             <form onSubmit={handleLookup} className="flex w-full max-w-sm items-center gap-2">
-              <input
-                type="text"
-                value={lookupInput}
-                onChange={(e) => setLookupInput(e.target.value)}
-                placeholder="Enter token (e.g. A-104)"
-                aria-label="Token ID"
-                className="h-10 flex-1 rounded-xl border border-white/12 bg-[#15151b] px-3 font-mono text-xs uppercase text-white"
-              />
+              <div className="relative flex-1">
+                <Search
+                  size={14}
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-white/40"
+                />
+                <input
+                  type="text"
+                  value={lookupInput}
+                  onChange={(e) => setLookupInput(e.target.value)}
+                  placeholder="Enter token (e.g. A-104)"
+                  aria-label="Token ID"
+                  className="h-10 w-full rounded-xl border border-white/12 bg-[#15151b] pl-9 pr-3 font-mono text-xs uppercase text-white placeholder:normal-case placeholder:text-white/35 focus:border-indigo-400 focus:outline-none"
+                />
+              </div>
               <button
                 type="submit"
-                className="h-10 rounded-xl bg-white px-4 text-xs font-semibold text-[#050505]"
+                className="h-10 shrink-0 rounded-xl bg-white px-4 text-xs font-semibold text-[#050505] transition hover:bg-white/90"
               >
                 Track
               </button>
             </form>
           </div>
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-white/55">
+              <span>Sample tokens:</span>
+              {SAMPLE_IDS.map((sample) => (
+                <Link
+                  key={sample.id}
+                  href={`/track/${sample.id}`}
+                  className={`rounded-lg border px-2.5 py-1 font-mono text-[11px] transition ${
+                    normalizedId === sample.id
+                      ? "border-indigo-400 bg-indigo-500/20 text-white"
+                      : "border-white/10 bg-[#15151b] text-white/75 hover:border-white/25"
+                  }`}
+                >
+                  #{sample.id} <span className="font-sans text-white/45">({sample.hint})</span>
+                </Link>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={toggleSimulation}
+                className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-[#15151b] px-2.5 py-1 text-[11px] font-medium text-white/80 hover:border-white/25"
+              >
+                {snapshot.simulationActive ? (
+                  <>
+                    <Pause size={11} /> Pause Demo Tick
+                  </>
+                ) : (
+                  <>
+                    <Play size={11} /> Resume Demo Tick
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={stepSimulatedQueue}
+                className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-[#15151b] px-2.5 py-1 text-[11px] font-medium text-white/80 hover:border-white/25"
+              >
+                <SkipForward size={11} /> Advance Turn
+              </button>
+            </div>
+          </div>
         </SurfaceCard>
 
-        {!token ? (
+        {actionError && (
+          <StateNotice kind="error" title="Could not update token" message={actionError} />
+        )}
+
+        {!normalizedId ? (
+          <StateNotice
+            kind="empty"
+            title="Select or enter a sample token"
+            message="Choose one of the sample tokens above or enter a token ID to preview live tracking."
+          />
+        ) : !token ? (
           <StateNotice
             kind="error"
             title={`Token #${normalizedId} not found`}
-            message="Please enter a valid demo token ID."
+            message="We could not find an active or recent digital token matching that ID."
+            action={
+              <Link
+                href="/book"
+                className="rounded-xl bg-white px-3.5 py-2 text-xs font-semibold text-[#050505] hover:bg-white/90"
+              >
+                Get New Token
+              </Link>
+            }
           />
         ) : (
-          <SurfaceCard>
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-lg font-semibold text-white">
-                  #{token.tokenId} · {token.visitorName}
-                </h2>
-                <p className="text-xs text-white/60">
-                  {token.serviceName} · {token.counterName} ({counter?.desk ?? ""})
-                </p>
+          <div className="space-y-6">
+            <SurfaceCard>
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="rounded-2xl border border-indigo-400/35 bg-indigo-500/15 px-4 py-2 font-mono text-2xl font-bold text-white">
+                    #{token.tokenId}
+                  </span>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-lg font-semibold text-white">{token.visitorName}</h2>
+                      <StatusBadge variant={token.status} />
+                      <StatusBadge variant={token.lane} />
+                    </div>
+                    <p className="mt-1 text-xs text-white/60">
+                      {token.serviceName} · {token.counterName} · Issued {token.issuedAt}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void refreshLiveQueue()}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-white/85 hover:bg-white/10"
+                  >
+                    <RefreshCw size={13} /> Refresh
+                  </button>
+                  {(token.status === "waiting" ||
+                    token.status === "next" ||
+                    token.status === "called") && (
+                    <button
+                      type="button"
+                      onClick={() => void handleCancel()}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/30 bg-rose-500/10 px-3.5 py-2 text-xs font-medium text-rose-200 hover:bg-rose-500/20"
+                    >
+                      <XCircle size={13} /> Leave Queue
+                    </button>
+                  )}
+                </div>
               </div>
-              <StatusBadge variant={token.status} />
+
+              <div className="mt-6 space-y-3">
+                <div className="h-2.5 w-full overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className={`h-full rounded-full transition-all duration-500 ${
+                      isSkippedOrCancelled
+                        ? "bg-rose-400/60"
+                        : "bg-gradient-to-r from-indigo-500 via-sky-400 to-emerald-400"
+                    }`}
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
+                {!isSkippedOrCancelled && (
+                  <div className="grid grid-cols-4 gap-1.5 pt-1">
+                    {PROGRESS_STAGES.map((stage, idx) => {
+                      const reached = stageIndex >= idx;
+                      const current = stageIndex === idx;
+                      return (
+                        <div key={stage.key} className="flex flex-col items-center gap-1 text-center">
+                          <span
+                            className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-semibold ${
+                              current
+                                ? "bg-white text-[#050505]"
+                                : reached
+                                  ? "bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/40"
+                                  : "border border-white/10 bg-[#15151b] text-white/40"
+                            }`}
+                          >
+                            {reached && !current ? <Check size={11} /> : idx + 1}
+                          </span>
+                          <span
+                            className={`text-[10px] sm:text-[11px] ${
+                              current ? "font-semibold text-white" : "text-white/55"
+                            }`}
+                          >
+                            {stage.label}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </SurfaceCard>
+
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <StatTile
+                label="Current Token Served"
+                value={counter?.currentTokenId ? `#${counter.currentTokenId}` : "Standby"}
+                hint={token.counterName}
+                icon={<Tv size={15} />}
+              />
+              <StatTile
+                label="Your Queue Position"
+                value={isSkippedOrCancelled ? "—" : `#${token.position} in line`}
+                hint="Demo queue position"
+                icon={<Ticket size={15} />}
+              />
+              <StatTile
+                label="Estimated Waiting Time"
+                value={`~${token.estimatedWaitMins} min`}
+                hint="Demo estimate"
+                icon={<Clock size={15} />}
+              />
+              <StatTile
+                label="Service & Counter"
+                value={token.counterName}
+                hint={token.serviceName}
+                icon={<MonitorCheck size={15} />}
+              />
             </div>
-          </SurfaceCard>
+          </div>
         )}
       </div>
     </PublicShell>

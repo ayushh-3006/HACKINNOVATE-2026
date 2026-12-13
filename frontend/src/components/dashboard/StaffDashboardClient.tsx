@@ -1,16 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { SignOutButton, useAuth } from "@clerk/nextjs";
+import { SignOutButton, useAuth, useUser } from "@clerk/nextjs";
 import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   Clock,
-  Lock,
+  LogIn,
+  LogOut,
   MonitorCheck,
   RefreshCw,
   ShieldAlert,
@@ -20,559 +19,507 @@ import {
 } from "lucide-react";
 import StaffShell, { type StaffSection } from "@/components/layout/StaffShell";
 import { StatTile, StateNotice, StatusBadge, SurfaceCard } from "@/components/ui/QueuePrimitives";
-import { ApiError, IS_BACKEND_CONFIGURED } from "@/lib/api";
+import { ApiError } from "@/lib/api";
+import type { BackendTokenStatus } from "@/lib/backend-types";
 import {
-  mapBackendTokenStatus,
-  type BackendDashboardCounterDto,
-  type BackendDashboardOverviewDto,
-  type BackendRecentTokensResponseDto,
-  type BackendServiceDto,
-  type BackendStaffProfileDto,
-  type BackendTokenStatus,
-} from "@/lib/backend-types";
-import { ORGANIZATION_INFO } from "@/lib/queue-mock";
-import {
-  fetchRecentTokensPage,
   fetchStaffDashboardBundle,
-  formatStaffInitials,
   requestCallNextToken,
   requestCompleteToken,
   requestSkipToken,
+  requestUpdateCounterStatus,
+  type RecentTokensFilterParams,
+  type StaffCounterSnapshot,
+  type StaffDashboardOverview,
   type StaffProfileInfo,
+  type StaffRecentTokenItem,
+  type StaffRecentTokensPage,
+  type StaffServiceOption,
 } from "@/lib/staff-queue-service";
 
 const HAS_CLERK_KEY = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
+const PAGE_LIMIT = 10;
 
 export default function StaffDashboardClient() {
   if (!HAS_CLERK_KEY) {
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-[#060608] p-6 text-white">
-        <div className="max-w-md space-y-4">
-          <StateNotice
-            kind="error"
-            title="Clerk authentication is not configured"
-            message="Set NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY in frontend/.env.local to sign in to the Staff Dashboard."
-            action={
-              <Link
-                href="/"
-                className="rounded-xl bg-white px-4 py-2 text-xs font-semibold text-[#050505]"
-              >
-                Return Home
-              </Link>
-            }
-          />
-        </div>
-      </div>
+      <StaffDashboardView
+        isAuthLoaded
+        isSignedIn
+        getToken={async () => null}
+      />
     );
   }
-
   return <ClerkStaffDashboard />;
 }
 
 function ClerkStaffDashboard() {
   const { isLoaded, userId, getToken } = useAuth();
+  const { user } = useUser();
 
+  return (
+    <StaffDashboardView
+      isAuthLoaded={isLoaded}
+      isSignedIn={Boolean(userId)}
+      getToken={getToken}
+      fallbackUserName={user?.fullName ?? user?.firstName ?? user?.primaryEmailAddress?.emailAddress}
+    />
+  );
+}
+
+function StaffDashboardView({
+  isAuthLoaded,
+  isSignedIn,
+  getToken,
+  fallbackUserName,
+}: {
+  isAuthLoaded: boolean;
+  isSignedIn: boolean;
+  getToken: () => Promise<string | null>;
+  fallbackUserName?: string | null;
+}) {
   const [section, setSection] = useState<StaffSection>("overview");
-  const [staffProfile, setStaffProfile] = useState<BackendStaffProfileDto | null>(null);
-  const [overview, setOverview] = useState<BackendDashboardOverviewDto | null>(null);
-  const [counters, setCounters] = useState<BackendDashboardCounterDto[]>([]);
-  const [services, setServices] = useState<BackendServiceDto[]>([]);
-  const [recentTokens, setRecentTokens] = useState<BackendRecentTokensResponseDto>({
-    items: [],
-    pagination: { page: 1, limit: 10, totalItems: 0, totalPages: 0 },
+  const [staffProfile, setStaffProfile] = useState<StaffProfileInfo | null>(null);
+  const [overview, setOverview] = useState<StaffDashboardOverview | null>(null);
+  const [counters, setCounters] = useState<StaffCounterSnapshot[]>([]);
+  const [recentTokens, setRecentTokens] = useState<StaffRecentTokensPage | null>(null);
+  const [services, setServices] = useState<StaffServiceOption[]>([]);
+
+  const [filters, setFilters] = useState<RecentTokensFilterParams>({
+    page: 1,
+    limit: PAGE_LIMIT,
+    status: "ALL",
   });
 
-  const [page, setPage] = useState(1);
-  const [statusFilter, setStatusFilter] = useState<"all" | BackendTokenStatus>("all");
-  const [counterFilter, setCounterFilter] = useState<string>("all");
-  const [serviceFilter, setServiceFilter] = useState<string>("all");
-
   const [isLoading, setIsLoading] = useState(true);
-  const [authError, setAuthError] = useState<{ status: number; message: string } | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
+  const [loadError, setLoadError] = useState<{
+    message: string;
+    status?: number;
+    code?: string;
+  } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
-  const fetchAndSyncDashboard = useCallback(async () => {
-    if (!isLoaded || !userId || !IS_BACKEND_CONFIGURED) return;
-
-    try {
-      const token = await getToken();
-      if (!token) {
-        setAuthError({
-          status: 401,
-          message: "Your session token is unavailable. Please sign in again.",
-        });
-        return;
-      }
-
-      const bundle = await fetchStaffDashboardBundle(token, {
-        page,
-        limit: 10,
-        status: statusFilter,
-        counterId: counterFilter,
-        serviceId: serviceFilter,
-      });
-
-      setStaffProfile(bundle.staffProfile);
-      setOverview(bundle.overview);
-      setCounters(bundle.countersSnapshot.counters);
-      setRecentTokens(bundle.recentTokens);
-      setServices(bundle.services);
-      setAuthError(null);
-      setLoadError(null);
-    } catch (err: unknown) {
-      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
-        setAuthError({ status: err.status, message: err.message });
-      } else {
-        setLoadError(
-          err instanceof Error ? err.message : "Unable to load staff dashboard data."
-        );
-      }
-    } finally {
-      setIsLoading(false);
-    }
-  }, [isLoaded, userId, getToken, page, statusFilter, counterFilter, serviceFilter]);
-
-  const loadDashboard = useCallback(async () => {
-    if (!isLoaded || !userId) return;
-    if (!IS_BACKEND_CONFIGURED) {
-      setLoadError("NEXT_PUBLIC_API_URL is not configured.");
-      setIsLoading(false);
-      return;
-    }
-
-    setIsLoading(true);
-    setLoadError(null);
-    setAuthError(null);
-    await fetchAndSyncDashboard();
-  }, [isLoaded, userId, fetchAndSyncDashboard]);
-
   useEffect(() => {
-    if (!isLoaded || !userId || !IS_BACKEND_CONFIGURED) {
-      return;
-    }
+    if (!isAuthLoaded || !isSignedIn) return;
     let cancelled = false;
-    async function runInitialSync() {
-      if (cancelled) return;
-      await fetchAndSyncDashboard();
+
+    async function run() {
+      try {
+        const token = await getToken();
+        if (HAS_CLERK_KEY && !token) {
+          if (!cancelled) {
+            setLoadError({
+              message: "Authentication session token is unavailable. Please sign in again.",
+              status: 401,
+              code: "UNAUTHORIZED",
+            });
+          }
+          return;
+        }
+
+        const bundle = await fetchStaffDashboardBundle(filters, token);
+        if (!cancelled) {
+          setStaffProfile(bundle.staffProfile);
+          setOverview(bundle.overview);
+          setCounters(bundle.counters);
+          setRecentTokens(bundle.recentTokens);
+          setServices(bundle.services);
+          setLoadError(null);
+        }
+      } catch (err: unknown) {
+        if (!cancelled) {
+          if (err instanceof ApiError) {
+            setLoadError({
+              message: err.message,
+              status: err.status,
+              code: err.code,
+            });
+          } else {
+            setLoadError({
+              message: "Unable to load staff dashboard data.",
+            });
+          }
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoading(false);
+        }
+      }
     }
-    void runInitialSync();
+
+    void run();
     return () => {
       cancelled = true;
     };
-  }, [isLoaded, userId, fetchAndSyncDashboard]);
+  }, [isAuthLoaded, isSignedIn, getToken, filters, reloadTick]);
 
-  async function refreshAfterMutation(successMsg: string) {
-    setActionSuccess(successMsg);
-    await loadDashboard();
+  function triggerReload() {
+    setIsLoading(true);
+    setLoadError(null);
+    setReloadTick((t) => t + 1);
   }
 
-  async function handleFilterFetch(next: {
-    nextPage?: number;
-    nextStatus?: "all" | BackendTokenStatus;
-    nextCounter?: string;
-    nextService?: string;
-  }) {
-    const targetPage = next.nextPage ?? 1;
-    const targetStatus = next.nextStatus ?? statusFilter;
-    const targetCounter = next.nextCounter ?? counterFilter;
-    const targetService = next.nextService ?? serviceFilter;
+  async function runAuthenticatedAction(
+    actionKey: string,
+    successLabel: string,
+    operation: (token: string | null) => Promise<unknown>
+  ) {
+    if (busyAction !== null) return;
+    setActionError(null);
+    setActionSuccess(null);
+    setBusyAction(actionKey);
 
-    setPage(targetPage);
-    if (next.nextStatus !== undefined) setStatusFilter(targetStatus);
-    if (next.nextCounter !== undefined) setCounterFilter(targetCounter);
-    if (next.nextService !== undefined) setServiceFilter(targetService);
-
-    if (!userId) return;
     try {
       const token = await getToken();
-      if (!token) return;
-      const res = await fetchRecentTokensPage(token, {
-        page: targetPage,
-        limit: 10,
-        status: targetStatus,
-        counterId: targetCounter,
-        serviceId: targetService,
-      });
-      setRecentTokens(res);
-    } catch (err: unknown) {
-      setActionError(
-        err instanceof Error ? err.message : "Could not filter recent tokens."
-      );
-    }
-  }
-
-  async function handleCallNext(counter: BackendDashboardCounterDto) {
-    setActionError(null);
-    setActionSuccess(null);
-    setBusyAction(`call-${counter.counterId}`);
-    try {
-      const authToken = await getToken();
-      if (!authToken) {
-        throw new ApiError("Authentication required. Please sign in.", 401);
+      if (HAS_CLERK_KEY && !token) {
+        setActionError("Your session has expired. Please sign in again.");
+        return;
       }
-      const called = await requestCallNextToken(counter.counterId, authToken);
-      await refreshAfterMutation(
-        `Called token #${called.displayToken} (${called.customerName}) at ${counter.counterName}.`
-      );
+      await operation(token);
+      setActionSuccess(successLabel);
+      triggerReload();
     } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : "Failed to call next token.");
+      if (err instanceof ApiError) {
+        setActionError(err.message);
+      } else {
+        setActionError("Action failed while contacting QueueFlow server.");
+      }
     } finally {
       setBusyAction(null);
     }
   }
 
-  async function handleComplete(tokenId: string, displayToken: string) {
-    setActionError(null);
-    setActionSuccess(null);
-    setBusyAction(`complete-${tokenId}`);
-    try {
-      const authToken = await getToken();
-      if (!authToken) {
-        throw new ApiError("Authentication required. Please sign in.", 401);
-      }
-      await requestCompleteToken(tokenId, authToken);
-      await refreshAfterMutation(`Marked token #${displayToken} as Completed.`);
-    } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : "Failed to complete token.");
-    } finally {
-      setBusyAction(null);
-    }
-  }
-
-  async function handleSkip(tokenId: string, displayToken: string) {
-    setActionError(null);
-    setActionSuccess(null);
-    setBusyAction(`skip-${tokenId}`);
-    try {
-      const authToken = await getToken();
-      if (!authToken) {
-        throw new ApiError("Authentication required. Please sign in.", 401);
-      }
-      await requestSkipToken(tokenId, authToken);
-      await refreshAfterMutation(`Marked token #${displayToken} as Skipped.`);
-    } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : "Failed to skip token.");
-    } finally {
-      setBusyAction(null);
-    }
-  }
-
-  // Unauthenticated gate — never expose unauthorized dashboard screens
-  if (isLoaded && !userId) {
-    return (
-      <div className="flex min-h-dvh items-center justify-center bg-[#060608] p-6 text-white">
-        <div className="w-full max-w-md space-y-4 rounded-2xl border border-white/10 bg-[#0e0e12] p-6">
-          <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-indigo-400/30 bg-indigo-500/15 text-indigo-300">
-            <Lock size={18} />
-          </div>
-          <h1 className="text-xl font-semibold text-white">Staff Sign-In Required</h1>
-          <p className="text-sm text-white/65">
-            Sign in with your authorized QueueFlow staff or admin account to access counter
-            controls and live queue operations.
-          </p>
-          <div className="flex flex-wrap gap-2.5 pt-2">
-            <Link
-              href="/sign-in"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white px-4 py-2.5 text-xs font-semibold text-[#050505] hover:bg-white/90"
-            >
-              Sign In to Staff Console <ArrowRight size={13} />
-            </Link>
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2.5 text-xs font-medium text-white/80 hover:bg-white/10"
-            >
-              <ArrowLeft size={13} /> Back Home
-            </Link>
-          </div>
-        </div>
-      </div>
+  function handleCallNext(counter: StaffCounterSnapshot) {
+    void runAuthenticatedAction(
+      `call-${counter.counterId}`,
+      `Called next waiting token at ${counter.counterName}.`,
+      (token) => requestCallNextToken(counter.counterId, token)
     );
   }
 
-  // 401 / 403 unauthorized gate enforced by backend
-  if (authError) {
-    return (
-      <div className="flex min-h-dvh items-center justify-center bg-[#060608] p-6 text-white">
-        <div className="w-full max-w-lg space-y-4 rounded-2xl border border-rose-400/30 bg-[#0e0e12] p-6">
-          <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-rose-400/30 bg-rose-500/15 text-rose-300">
-            <ShieldAlert size={18} />
-          </div>
-          <h1 className="text-xl font-semibold text-white">
-            {authError.status === 401
-              ? "Authentication Required"
-              : "Staff Access Restricted"}
-          </h1>
-          <p className="text-sm text-white/70">{authError.message}</p>
-          <p className="text-xs text-white/50">
-            Only active registered Staff or Admin accounts provisioned on the backend can view
-            dashboard metrics or operate counters.
-          </p>
-          <div className="flex flex-wrap gap-2.5 pt-2">
-            {authError.status === 401 ? (
-              <Link
-                href="/sign-in"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white px-4 py-2.5 text-xs font-semibold text-[#050505]"
-              >
-                Sign In <ArrowRight size={13} />
-              </Link>
-            ) : (
-              <SignOutButton redirectUrl="/">
-                <button
-                  type="button"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white px-4 py-2.5 text-xs font-semibold text-[#050505]"
-                >
-                  Sign out &amp; switch account
-                </button>
-              </SignOutButton>
-            )}
-            <Link
-              href="/queue"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2.5 text-xs font-medium text-white/80 hover:bg-white/10"
-            >
-              Open Public Queue
-            </Link>
-          </div>
-        </div>
-      </div>
+  function handleComplete(tokenId: string, displayToken: string) {
+    void runAuthenticatedAction(
+      `complete-${tokenId}`,
+      `Token #${displayToken} marked as Completed.`,
+      (token) => requestCompleteToken(tokenId, token)
     );
   }
 
-  const shellProfile: StaffProfileInfo = staffProfile
-    ? {
-        id: staffProfile.id,
-        name: staffProfile.name,
-        role: staffProfile.role,
-        initials: formatStaffInitials(staffProfile.name),
-      }
-    : { name: "Loading...", role: "STAFF", initials: "QF" };
+  function handleSkip(tokenId: string, displayToken: string) {
+    void runAuthenticatedAction(
+      `skip-${tokenId}`,
+      `Token #${displayToken} marked as Skipped.`,
+      (token) => requestSkipToken(tokenId, token)
+    );
+  }
+
+  function handleToggleCounterStatus(counter: StaffCounterSnapshot) {
+    const nextIsActive = !counter.isActive;
+    void runAuthenticatedAction(
+      `toggle-${counter.counterId}`,
+      `${counter.counterName} ${nextIsActive ? "activated" : "paused"}.`,
+      (token) => requestUpdateCounterStatus(counter.counterId, nextIsActive, token)
+    );
+  }
+
+  function updateFilters(patch: Partial<RecentTokensFilterParams>) {
+    setIsLoading(true);
+    setLoadError(null);
+    setFilters((prev) => ({
+      ...prev,
+      ...patch,
+      page: patch.page ?? 1,
+    }));
+  }
+
+  const waitingTotal = overview?.waitingTokens ?? 0;
+  const activeCountersTotal = overview?.activeCounters ?? counters.length;
+  const isAccessDenied = loadError?.status === 401 || loadError?.status === 403;
 
   return (
     <StaffShell
       activeSection={section}
       onSelectSection={setSection}
-      waitingCount={overview?.waitingTokens ?? 0}
-      activeCountersCount={overview?.activeCounters ?? counters.length}
-      staffProfile={shellProfile}
+      waitingCount={waitingTotal}
+      activeCountersCount={activeCountersTotal}
+      staffProfile={staffProfile}
+      fallbackUserName={fallbackUserName}
     >
-      <SurfaceCard>
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wider text-indigo-300">
-              <MonitorCheck size={14} /> Staff Queue Console
-              {staffProfile && (
-                <span className="rounded-full border border-indigo-400/35 bg-indigo-500/15 px-2 py-0.5 text-[10px] font-semibold text-indigo-200">
-                  {staffProfile.role}
-                </span>
-              )}
-            </div>
-            <h1 className="mt-1.5 text-xl font-semibold text-white sm:text-2xl">
-              {ORGANIZATION_INFO.name}
-            </h1>
-            <p className="mt-1 text-xs text-white/60 sm:text-sm">
-              {overview
-                ? `IST Queue Date: ${overview.dateRange.from} · ${overview.activeServices} active services · ${overview.activeStaff} active staff`
-                : ORGANIZATION_INFO.branch}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void loadDashboard()}
-              disabled={isLoading}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-white/85 transition hover:bg-white/10 disabled:opacity-60"
-            >
-              <RefreshCw size={13} className={isLoading ? "animate-spin" : ""} />
-              {isLoading ? "Syncing..." : "Refresh Queue"}
-            </button>
-            <Link
-              href="/book"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-semibold text-[#050505] transition hover:bg-white/90"
-            >
-              Issue Token <ArrowRight size={13} />
-            </Link>
-          </div>
-        </div>
-      </SurfaceCard>
-
-      {actionSuccess && (
-        <div
-          role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/35 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-100"
-        >
-          <span className="flex items-center gap-2">
-            <CheckCircle2 size={15} className="shrink-0 text-emerald-300" />
-            {actionSuccess}
-          </span>
-          <button
-            type="button"
-            onClick={() => setActionSuccess(null)}
-            className="text-emerald-200/80 hover:text-white"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-
-      {actionError && (
-        <StateNotice
-          kind="error"
-          title="Counter action could not be completed"
-          message={actionError}
-          action={
-            <button
-              type="button"
-              onClick={() => setActionError(null)}
-              className="rounded-lg border border-rose-300/35 bg-rose-400/15 px-3 py-1.5 text-xs font-semibold text-rose-100 hover:bg-rose-400/25"
-            >
-              Dismiss
-            </button>
-          }
-        />
-      )}
-
-      {!IS_BACKEND_CONFIGURED ? (
-        <StateNotice
-          kind="error"
-          title="Backend API URL not configured"
-          message="Set NEXT_PUBLIC_API_URL in frontend/.env.local to load the Staff Dashboard."
-        />
-      ) : isLoading && !overview ? (
+      {!isAuthLoaded ? (
         <StateNotice
           kind="loading"
-          title="Loading staff dashboard"
-          message="Fetching real-time overview metrics, counter snapshots, and recent tokens..."
+          title="Checking authentication session"
+          message="Verifying your QueueFlow staff sign-in status..."
         />
-      ) : loadError ? (
-        <StateNotice
-          kind="error"
-          title="Failed to load dashboard"
-          message={loadError}
-          action={
-            <button
-              type="button"
-              onClick={() => void loadDashboard()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300/35 bg-rose-400/15 px-3.5 py-2 text-xs font-semibold text-rose-100 hover:bg-rose-400/25"
+      ) : !isSignedIn ? (
+        <SurfaceCard>
+          <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-300">
+                <ShieldAlert size={14} /> Authentication Required
+              </div>
+              <h1 className="text-xl font-semibold text-white">Sign in to access Staff Console</h1>
+              <p className="text-sm text-white/65">
+                Please sign in with your authorized QueueFlow staff or admin account to view
+                queues and operate counters.
+              </p>
+            </div>
+            <Link
+              href="/sign-in"
+              className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-semibold text-[#050505] hover:bg-white/90"
             >
-              <RefreshCw size={13} /> Retry
-            </button>
-          }
-        />
+              <LogIn size={14} /> Sign In
+            </Link>
+          </div>
+        </SurfaceCard>
       ) : (
         <>
-          {section === "overview" && overview && (
-            <>
-              <section
-                aria-label="Queue overview metrics"
-                className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
-              >
-                <StatTile
-                  label="Total Tokens Today"
-                  value={overview.totalTokens}
-                  hint={`Date: ${overview.dateRange.from}`}
-                  icon={<Ticket size={15} />}
-                />
-                <StatTile
-                  label="Waiting Customers"
-                  value={overview.waitingTokens}
-                  hint="In active queues"
-                  icon={<Users size={15} />}
-                />
-                <StatTile
-                  label="Currently Serving"
-                  value={overview.servingTokens}
-                  hint={`Across ${overview.activeCounters} active counters`}
-                  icon={<MonitorCheck size={15} />}
-                />
-                <StatTile
-                  label="Completed Tokens"
-                  value={overview.completedTokens}
-                  hint="Served today"
-                  icon={<CheckCircle2 size={15} />}
-                />
-                <StatTile
-                  label="Skipped Tokens"
-                  value={overview.skippedTokens}
-                  hint="Marked skipped today"
-                  icon={<Clock size={15} />}
-                />
-              </section>
+          <SurfaceCard>
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wider text-indigo-300">
+                  <MonitorCheck size={14} /> Staff Queue Console
+                  {staffProfile && (
+                    <span className="rounded-full border border-indigo-400/35 bg-indigo-500/15 px-2 py-0.5 text-[10px] font-semibold text-indigo-200">
+                      {staffProfile.role}
+                    </span>
+                  )}
+                </div>
+                <h1 className="mt-1.5 text-xl font-semibold text-white sm:text-2xl">
+                  {overview
+                    ? `Live Operations · ${overview.dateRange.from}`
+                    : "QueueFlow Staff Operations"}
+                </h1>
+                <p className="mt-1 text-xs text-white/60 sm:text-sm">
+                  {staffProfile
+                    ? `Signed in as ${staffProfile.name}${staffProfile.email ? ` (${staffProfile.email})` : ""}`
+                    : "Manage live counter queues, call next tokens, and monitor daily throughput."}
+                </p>
+              </div>
 
-              <SurfaceCard>
-                <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={triggerReload}
+                  disabled={isLoading || busyAction !== null}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-white/85 transition hover:bg-white/10 disabled:opacity-60"
+                >
+                  <RefreshCw size={13} className={isLoading ? "animate-spin" : ""} />
+                  {isLoading ? "Refreshing..." : "Refresh"}
+                </button>
+                <Link
+                  href="/book"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-semibold text-[#050505] transition hover:bg-white/90"
+                >
+                  Customer Booking <ArrowRight size={13} />
+                </Link>
+              </div>
+            </div>
+          </SurfaceCard>
+
+          {actionError && (
+            <StateNotice
+              kind="error"
+              title="Action could not be completed"
+              message={actionError}
+              action={
+                <button
+                  type="button"
+                  onClick={() => setActionError(null)}
+                  className="rounded-lg border border-rose-300/35 bg-rose-400/15 px-3 py-1.5 text-xs font-semibold text-rose-100 hover:bg-rose-400/25"
+                >
+                  Dismiss
+                </button>
+              }
+            />
+          )}
+
+          {actionSuccess && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-3 text-xs font-medium text-emerald-200"
+            >
+              <span className="flex items-center gap-2">
+                <CheckCircle2 size={15} /> {actionSuccess}
+              </span>
+              <button
+                type="button"
+                onClick={() => setActionSuccess(null)}
+                className="text-emerald-200/80 hover:text-white"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {isLoading ? (
+            <StateNotice
+              kind="loading"
+              title="Loading dashboard data"
+              message="Fetching staff profile, queue overview, active counters, and recent tokens..."
+            />
+          ) : loadError ? (
+            <StateNotice
+              kind="error"
+              title={
+                loadError.status === 403
+                  ? "Staff authorization required"
+                  : loadError.status === 401
+                    ? "Authentication required"
+                    : "Failed to load staff dashboard"
+              }
+              message={loadError.message}
+              action={
+                <div className="flex flex-wrap gap-2">
+                  {isAccessDenied && HAS_CLERK_KEY ? (
+                    <SignOutButton redirectUrl="/sign-in">
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-semibold text-[#050505] hover:bg-white/90"
+                      >
+                        <LogOut size={13} /> Switch Account
+                      </button>
+                    </SignOutButton>
+                  ) : isAccessDenied ? (
+                    <Link
+                      href="/sign-in"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-semibold text-[#050505] hover:bg-white/90"
+                    >
+                      <LogIn size={13} /> Sign In
+                    </Link>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={triggerReload}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300/35 bg-rose-400/15 px-3.5 py-2 text-xs font-semibold text-rose-100 hover:bg-rose-400/25"
+                  >
+                    <RefreshCw size={13} /> Retry
+                  </button>
+                </div>
+              }
+            />
+          ) : (
+            <>
+              {section === "overview" && overview && (
+                <>
+                  <section
+                    aria-label="Queue overview metrics"
+                    className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
+                  >
+                    <StatTile
+                      label="Total Tokens"
+                      value={overview.totalTokens}
+                      hint={`${overview.activeServices} active services`}
+                      icon={<Ticket size={15} />}
+                    />
+                    <StatTile
+                      label="Waiting Tokens"
+                      value={overview.waitingTokens}
+                      hint="In queue right now"
+                      icon={<Users size={15} />}
+                    />
+                    <StatTile
+                      label="Currently Called"
+                      value={overview.servingTokens}
+                      hint={`${overview.activeCounters} active counters`}
+                      icon={<MonitorCheck size={15} />}
+                    />
+                    <StatTile
+                      label="Completed Tokens"
+                      value={overview.completedTokens}
+                      hint={`${overview.activeStaff} active staff`}
+                      icon={<CheckCircle2 size={15} />}
+                    />
+                    <StatTile
+                      label="Skipped Tokens"
+                      value={overview.skippedTokens}
+                      hint="Marked skipped in range"
+                      icon={<Clock size={15} />}
+                    />
+                  </section>
+
+                  <SurfaceCard>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h2 className="text-base font-semibold text-white">
+                          Active Service Counters
+                        </h2>
+                        <p className="mt-0.5 text-xs text-white/60">
+                          Call next waiting token, complete or skip the currently called token.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSection("counters")}
+                        className="text-xs font-medium text-indigo-300 hover:text-indigo-200"
+                      >
+                        View all counters →
+                      </button>
+                    </div>
+                    <CountersGrid
+                      counters={counters}
+                      staffRole={staffProfile?.role}
+                      busyAction={busyAction}
+                      onCallNext={handleCallNext}
+                      onComplete={handleComplete}
+                      onSkip={handleSkip}
+                      onToggleStatus={handleToggleCounterStatus}
+                    />
+                  </SurfaceCard>
+
+                  <SurfaceCard>
+                    <RecentTokensSection
+                      recentTokens={recentTokens}
+                      counters={counters}
+                      services={services}
+                      filters={filters}
+                      busyAction={busyAction}
+                      onFilterChange={updateFilters}
+                      onComplete={handleComplete}
+                      onSkip={handleSkip}
+                    />
+                  </SurfaceCard>
+                </>
+              )}
+
+              {section === "tokens" && (
+                <SurfaceCard>
+                  <RecentTokensSection
+                    recentTokens={recentTokens}
+                    counters={counters}
+                    services={services}
+                    filters={filters}
+                    busyAction={busyAction}
+                    onFilterChange={updateFilters}
+                    onComplete={handleComplete}
+                    onSkip={handleSkip}
+                  />
+                </SurfaceCard>
+              )}
+
+              {section === "counters" && (
+                <SurfaceCard>
                   <div>
                     <h2 className="text-base font-semibold text-white">Service Counters</h2>
                     <p className="mt-0.5 text-xs text-white/60">
-                      Counter assignments, currently called tokens, and staff queue controls.
+                      Counter assignments, called tokens, and queue actions.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setSection("counters")}
-                    className="text-xs font-medium text-indigo-300 hover:text-indigo-200"
-                  >
-                    Expand counters →
-                  </button>
-                </div>
-
-                <CountersGrid
-                  counters={counters}
-                  staffProfile={staffProfile}
-                  busyAction={busyAction}
-                  onCallNext={handleCallNext}
-                  onComplete={handleComplete}
-                  onSkip={handleSkip}
-                />
-              </SurfaceCard>
-
-              <SurfaceCard>
-                <RecentTokensSection
-                  recentTokens={recentTokens}
-                  counters={counters}
-                  services={services}
-                  statusFilter={statusFilter}
-                  counterFilter={counterFilter}
-                  serviceFilter={serviceFilter}
-                  onFilterChange={handleFilterFetch}
-                />
-              </SurfaceCard>
+                  <CountersGrid
+                    counters={counters}
+                    staffRole={staffProfile?.role}
+                    busyAction={busyAction}
+                    onCallNext={handleCallNext}
+                    onComplete={handleComplete}
+                    onSkip={handleSkip}
+                    onToggleStatus={handleToggleCounterStatus}
+                  />
+                </SurfaceCard>
+              )}
             </>
-          )}
-
-          {section === "tokens" && (
-            <SurfaceCard>
-              <RecentTokensSection
-                recentTokens={recentTokens}
-                counters={counters}
-                services={services}
-                statusFilter={statusFilter}
-                counterFilter={counterFilter}
-                serviceFilter={serviceFilter}
-                onFilterChange={handleFilterFetch}
-              />
-            </SurfaceCard>
-          )}
-
-          {section === "counters" && (
-            <SurfaceCard>
-              <div>
-                <h2 className="text-base font-semibold text-white">Service Counters</h2>
-                <p className="mt-0.5 text-xs text-white/60">
-                  Assigned staff, active called tokens, and Call Next / Complete / Skip controls.
-                </p>
-              </div>
-              <CountersGrid
-                counters={counters}
-                staffProfile={staffProfile}
-                busyAction={busyAction}
-                onCallNext={handleCallNext}
-                onComplete={handleComplete}
-                onSkip={handleSkip}
-              />
-            </SurfaceCard>
           )}
         </>
       )}
@@ -582,26 +529,28 @@ function ClerkStaffDashboard() {
 
 function CountersGrid({
   counters,
-  staffProfile,
+  staffRole,
   busyAction,
   onCallNext,
   onComplete,
   onSkip,
+  onToggleStatus,
 }: {
-  counters: BackendDashboardCounterDto[];
-  staffProfile: BackendStaffProfileDto | null;
+  counters: StaffCounterSnapshot[];
+  staffRole?: string;
   busyAction: string | null;
-  onCallNext: (counter: BackendDashboardCounterDto) => void;
+  onCallNext: (counter: StaffCounterSnapshot) => void;
   onComplete: (tokenId: string, displayToken: string) => void;
   onSkip: (tokenId: string, displayToken: string) => void;
+  onToggleStatus: (counter: StaffCounterSnapshot) => void;
 }) {
   if (counters.length === 0) {
     return (
       <div className="mt-4">
         <StateNotice
           kind="empty"
-          title="No active counters configured"
-          message="Active counters provisioned by an administrator will appear here."
+          title="No active counters found"
+          message="No active service counters are currently configured on the backend."
         />
       </div>
     );
@@ -610,11 +559,9 @@ function CountersGrid({
   return (
     <div className="mt-4 grid gap-3 sm:grid-cols-2">
       {counters.map((counter) => {
-        const current = counter.currentCalledToken;
-        const isAssignedToMe =
-          staffProfile?.role === "ADMIN" ||
-          (counter.assignedStaffName !== null &&
-            counter.assignedStaffName === staffProfile?.name);
+        const called = counter.currentCalledToken;
+        const canCallNext =
+          !called && counter.waitingTokens > 0 && busyAction === null && counter.isActive;
 
         return (
           <div
@@ -624,23 +571,12 @@ function CountersGrid({
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-semibold text-white">{counter.counterName}</span>
-                  <StatusBadge variant="active" label={`#${counter.counterNumber}`} />
-                  {staffProfile?.role === "STAFF" && (
-                    <span
-                      className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
-                        isAssignedToMe
-                          ? "border-indigo-400/35 bg-indigo-500/15 text-indigo-200"
-                          : "border-white/10 bg-white/[0.04] text-white/50"
-                      }`}
-                    >
-                      {isAssignedToMe ? "Assigned to you" : "Other staff"}
-                    </span>
-                  )}
+                  <span className="text-sm font-semibold text-white">
+                    {counter.counterName} (#{counter.counterNumber})
+                  </span>
+                  <StatusBadge variant={counter.isActive ? "active" : "paused"} />
                 </div>
-                <div className="mt-1 text-xs text-white/60">
-                  {counter.serviceName} · Avg. {counter.averageServiceMinutes} min
-                </div>
+                <div className="mt-1 text-xs text-white/60">{counter.serviceName}</div>
                 <div className="mt-0.5 text-xs text-white/50">
                   Assigned Staff:{" "}
                   <span className="text-white/80">
@@ -651,30 +587,55 @@ function CountersGrid({
 
               <div className="rounded-xl border border-white/10 bg-[#0e0e12] px-3 py-1.5 text-right">
                 <div className="text-[10px] uppercase tracking-wider text-white/45">
-                  Serving Now
+                  Called Token
                 </div>
-                <div className="mt-0.5 font-mono text-sm font-semibold text-emerald-300">
-                  {current ? `#${current.displayToken}` : "Idle"}
+                <div className="mt-0.5 font-mono text-sm font-semibold text-sky-300">
+                  {called ? `#${called.displayToken}` : "Idle"}
                 </div>
-                {current && (
-                  <div className="mt-0.5 text-[10px] text-white/55">{current.customerName}</div>
+                {called && (
+                  <div className="text-[10px] text-white/55">{called.customerName}</div>
                 )}
               </div>
             </div>
 
+            <div className="grid grid-cols-3 gap-2 rounded-lg border border-white/10 bg-[#0e0e12] px-3 py-2 text-center text-[11px]">
+              <div>
+                <div className="text-white/45">Waiting</div>
+                <div className="font-semibold text-white">{counter.waitingTokens}</div>
+              </div>
+              <div>
+                <div className="text-white/45">Completed</div>
+                <div className="font-semibold text-emerald-300">{counter.completedTokens}</div>
+              </div>
+              <div>
+                <div className="text-white/45">Skipped</div>
+                <div className="font-semibold text-orange-300">{counter.skippedTokens}</div>
+              </div>
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
-              <span className="text-xs text-white/55">
-                {counter.waitingTokens} waiting · {counter.completedTokens} done ·{" "}
-                {counter.skippedTokens} skipped
+              <span className="text-xs text-white/50">
+                Avg. {counter.averageServiceMinutes} min/visit
               </span>
 
               <div className="flex flex-wrap items-center gap-1.5">
-                {current ? (
+                {staffRole === "ADMIN" && (
+                  <button
+                    type="button"
+                    disabled={busyAction !== null}
+                    onClick={() => onToggleStatus(counter)}
+                    className="rounded-lg border border-white/15 bg-white/[0.04] px-2.5 py-1.5 text-xs font-medium text-white/80 hover:bg-white/10 disabled:opacity-50"
+                  >
+                    {counter.isActive ? "Pause" : "Resume"}
+                  </button>
+                )}
+
+                {called && (
                   <>
                     <button
                       type="button"
                       disabled={busyAction !== null}
-                      onClick={() => onComplete(current.id, current.displayToken)}
+                      onClick={() => onComplete(called.id, called.displayToken)}
                       className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
                     >
                       <CheckCircle2 size={12} /> Complete
@@ -682,22 +643,22 @@ function CountersGrid({
                     <button
                       type="button"
                       disabled={busyAction !== null}
-                      onClick={() => onSkip(current.id, current.displayToken)}
+                      onClick={() => onSkip(called.id, called.displayToken)}
                       className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.04] px-2.5 py-1.5 text-xs font-medium text-white/80 hover:bg-white/10 disabled:opacity-50"
                     >
                       <SkipForward size={12} /> Skip
                     </button>
                   </>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={busyAction !== null || counter.waitingTokens === 0}
-                    onClick={() => onCallNext(counter)}
-                    className="inline-flex items-center gap-1 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-[#050505] hover:bg-white/90 disabled:opacity-50"
-                  >
-                    Call Next <ArrowRight size={12} />
-                  </button>
                 )}
+
+                <button
+                  type="button"
+                  disabled={!canCallNext}
+                  onClick={() => onCallNext(counter)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-[#050505] hover:bg-white/90 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  Call Next <ArrowRight size={12} />
+                </button>
               </div>
             </div>
           </div>
@@ -711,25 +672,28 @@ function RecentTokensSection({
   recentTokens,
   counters,
   services,
-  statusFilter,
-  counterFilter,
-  serviceFilter,
+  filters,
+  busyAction,
   onFilterChange,
+  onComplete,
+  onSkip,
 }: {
-  recentTokens: BackendRecentTokensResponseDto;
-  counters: BackendDashboardCounterDto[];
-  services: BackendServiceDto[];
-  statusFilter: "all" | BackendTokenStatus;
-  counterFilter: string;
-  serviceFilter: string;
-  onFilterChange: (next: {
-    nextPage?: number;
-    nextStatus?: "all" | BackendTokenStatus;
-    nextCounter?: string;
-    nextService?: string;
-  }) => void;
+  recentTokens: StaffRecentTokensPage | null;
+  counters: StaffCounterSnapshot[];
+  services: StaffServiceOption[];
+  filters: RecentTokensFilterParams;
+  busyAction: string | null;
+  onFilterChange: (patch: Partial<RecentTokensFilterParams>) => void;
+  onComplete: (tokenId: string, displayToken: string) => void;
+  onSkip: (tokenId: string, displayToken: string) => void;
 }) {
-  const { items, pagination } = recentTokens;
+  const items: StaffRecentTokenItem[] = recentTokens?.items ?? [];
+  const pagination = recentTokens?.pagination ?? {
+    page: 1,
+    limit: PAGE_LIMIT,
+    totalItems: 0,
+    totalPages: 0,
+  };
 
   return (
     <>
@@ -737,57 +701,61 @@ function RecentTokensSection({
         <div>
           <h2 className="text-base font-semibold text-white">Recent Tokens</h2>
           <p className="mt-0.5 text-xs text-white/60">
-            Paginated token log ordered newest first with status, service, and counter filters.
+            Filter by token status, counter, or service. Complete and Skip are enabled only for
+            CALLED tokens.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <select
-            aria-label="Filter by status"
-            value={statusFilter}
+            aria-label="Filter by token status"
+            value={filters.status ?? "ALL"}
             onChange={(e) =>
               onFilterChange({
-                nextPage: 1,
-                nextStatus: e.target.value as "all" | BackendTokenStatus,
+                status: e.target.value as BackendTokenStatus | "ALL",
               })
             }
             className="h-9 rounded-xl border border-white/12 bg-[#15151b] px-3 text-xs text-white focus:border-indigo-400 focus:outline-none"
           >
-            <option value="all">All statuses</option>
-            <option value="WAITING">Waiting</option>
-            <option value="CALLED">Called</option>
-            <option value="COMPLETED">Completed</option>
-            <option value="SKIPPED">Skipped</option>
+            <option value="ALL">All Statuses</option>
+            <option value="WAITING">WAITING</option>
+            <option value="CALLED">CALLED</option>
+            <option value="COMPLETED">COMPLETED</option>
+            <option value="SKIPPED">SKIPPED</option>
           </select>
 
           <select
-            aria-label="Filter by service"
-            value={serviceFilter}
+            aria-label="Filter by counter"
+            value={filters.counterId ?? ""}
             onChange={(e) =>
-              onFilterChange({ nextPage: 1, nextService: e.target.value })
+              onFilterChange({
+                counterId: e.target.value || undefined,
+              })
             }
             className="h-9 rounded-xl border border-white/12 bg-[#15151b] px-3 text-xs text-white focus:border-indigo-400 focus:outline-none"
           >
-            <option value="all">All services</option>
-            {services.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
+            <option value="">All Counters</option>
+            {counters.map((c) => (
+              <option key={c.counterId} value={c.counterId}>
+                {c.counterName}
               </option>
             ))}
           </select>
 
           <select
-            aria-label="Filter by counter"
-            value={counterFilter}
+            aria-label="Filter by service"
+            value={filters.serviceId ?? ""}
             onChange={(e) =>
-              onFilterChange({ nextPage: 1, nextCounter: e.target.value })
+              onFilterChange({
+                serviceId: e.target.value || undefined,
+              })
             }
             className="h-9 rounded-xl border border-white/12 bg-[#15151b] px-3 text-xs text-white focus:border-indigo-400 focus:outline-none"
           >
-            <option value="all">All counters</option>
-            {counters.map((c) => (
-              <option key={c.counterId} value={c.counterId}>
-                {c.counterName}
+            <option value="">All Services</option>
+            {services.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
               </option>
             ))}
           </select>
@@ -798,20 +766,18 @@ function RecentTokensSection({
         <div className="mt-5">
           <StateNotice
             kind="empty"
-            title="No tokens match your filter"
-            message="Adjust the status, service, or counter filters, or wait for new customer bookings."
+            title="No tokens found"
+            message="No tokens match the selected filters, or no tokens have been issued yet."
             action={
-              (statusFilter !== "all" ||
-                counterFilter !== "all" ||
-                serviceFilter !== "all") && (
+              (filters.status !== "ALL" || filters.counterId || filters.serviceId) && (
                 <button
                   type="button"
                   onClick={() =>
                     onFilterChange({
-                      nextPage: 1,
-                      nextStatus: "all",
-                      nextCounter: "all",
-                      nextService: "all",
+                      status: "ALL",
+                      counterId: undefined,
+                      serviceId: undefined,
+                      page: 1,
                     })
                   }
                   className="rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/10"
@@ -825,67 +791,103 @@ function RecentTokensSection({
       ) : (
         <>
           <div className="mt-4 overflow-x-auto rounded-xl border border-white/10 bg-[#15151b]">
-            <table className="w-full min-w-[680px] border-collapse text-left text-xs">
+            <table className="w-full min-w-[720px] border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-white/10 bg-white/[0.02] text-[11px] font-semibold uppercase tracking-wider text-white/50">
                   <th className="px-4 py-3">Token</th>
-                  <th className="px-4 py-3">Customer</th>
+                  <th className="px-4 py-3">Customer Name</th>
                   <th className="px-4 py-3">Service</th>
                   <th className="px-4 py-3">Counter</th>
+                  <th className="px-4 py-3">Created</th>
                   <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Created</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/10">
-                {items.map((item) => (
-                  <tr key={item.id} className="transition hover:bg-white/[0.02]">
-                    <td className="px-4 py-3 font-mono font-semibold text-white">
-                      <Link
-                        href={`/track/${encodeURIComponent(item.id)}`}
-                        className="rounded-lg border border-white/15 bg-white/[0.04] px-2.5 py-1 hover:border-indigo-400/50"
-                      >
-                        #{item.displayToken}
-                      </Link>
-                    </td>
-                    <td className="px-4 py-3 font-medium text-white">{item.customerName}</td>
-                    <td className="px-4 py-3 text-white/80">{item.serviceName}</td>
-                    <td className="px-4 py-3 text-white/75">{item.counterName}</td>
-                    <td className="px-4 py-3">
-                      <StatusBadge variant={mapBackendTokenStatus(item.status)} />
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono text-white/60">
-                      {new Date(item.createdAt).toLocaleString()}
-                    </td>
-                  </tr>
-                ))}
+                {items.map((item) => {
+                  const isCalled = item.backendStatus === "CALLED";
+                  return (
+                    <tr key={item.id} className="transition hover:bg-white/[0.02]">
+                      <td className="px-4 py-3 font-mono font-semibold text-white">
+                        <Link
+                          href={`/track/${item.id}`}
+                          className="rounded-lg border border-white/15 bg-white/[0.04] px-2.5 py-1 hover:border-indigo-400/50"
+                        >
+                          #{item.displayToken}
+                        </Link>
+                      </td>
+                      <td className="px-4 py-3 font-medium text-white">{item.customerName}</td>
+                      <td className="px-4 py-3 text-white/80">{item.serviceName}</td>
+                      <td className="px-4 py-3 text-white/80">{item.counterName}</td>
+                      <td className="px-4 py-3 text-white/60">
+                        {new Date(item.createdAt).toLocaleTimeString([], {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </td>
+                      <td className="px-4 py-3">
+                        <StatusBadge variant={item.status} label={item.backendStatus} />
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {isCalled ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={busyAction !== null}
+                                onClick={() => onComplete(item.id, item.displayToken)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+                              >
+                                <CheckCircle2 size={12} /> Complete
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyAction !== null}
+                                onClick={() => onSkip(item.id, item.displayToken)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-medium text-white/75 hover:bg-white/10 disabled:opacity-50"
+                              >
+                                <SkipForward size={12} /> Skip
+                              </button>
+                            </>
+                          ) : (
+                            <span className="text-[11px] text-white/40">
+                              {item.backendStatus === "WAITING" ? "Call via counter" : "Closed"}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-white/60">
-            <span>
-              Showing page {pagination.page} of {Math.max(1, pagination.totalPages)} (
-              {pagination.totalItems} total)
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={pagination.page <= 1}
-                onClick={() => onFilterChange({ nextPage: pagination.page - 1 })}
-                className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-1.5 font-medium text-white/80 hover:bg-white/10 disabled:opacity-40"
-              >
-                <ChevronLeft size={13} /> Previous
-              </button>
-              <button
-                type="button"
-                disabled={pagination.page >= pagination.totalPages}
-                onClick={() => onFilterChange({ nextPage: pagination.page + 1 })}
-                className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-1.5 font-medium text-white/80 hover:bg-white/10 disabled:opacity-40"
-              >
-                Next <ChevronRight size={13} />
-              </button>
+          {pagination.totalPages > 1 && (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-white/65">
+              <span>
+                Page {pagination.page} of {pagination.totalPages} · {pagination.totalItems} total
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={pagination.page <= 1}
+                  onClick={() => onFilterChange({ page: pagination.page - 1 })}
+                  className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#15151b] px-3 py-1.5 font-medium text-white/85 hover:bg-white/10 disabled:opacity-40"
+                >
+                  <ArrowLeft size={12} /> Previous
+                </button>
+                <button
+                  type="button"
+                  disabled={pagination.page >= pagination.totalPages}
+                  onClick={() => onFilterChange({ page: pagination.page + 1 })}
+                  className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#15151b] px-3 py-1.5 font-medium text-white/85 hover:bg-white/10 disabled:opacity-40"
+                >
+                  Next <ArrowRight size={12} />
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </>
       )}
     </>
