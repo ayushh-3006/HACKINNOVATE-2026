@@ -17,7 +17,7 @@ function createPrismaClient() {
     }
     pool = new pg_1.Pool({
         connectionString: env_js_1.env.DATABASE_URL,
-        connectionTimeoutMillis: DB_HEALTH_TIMEOUT_MS,
+        connectionTimeoutMillis: 10000,
     });
     const adapter = new adapter_pg_1.PrismaPg(pool);
     return new client_1.PrismaClient({ adapter });

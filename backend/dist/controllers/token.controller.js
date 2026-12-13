@@ -37,9 +37,10 @@ exports.createTokenController = createTokenController;
 exports.getTokenByIdController = getTokenByIdController;
 exports.completeTokenController = completeTokenController;
 exports.skipTokenController = skipTokenController;
-const auth_js_1 = require("../middleware/auth.js");
+exports.getTokenHistoryController = getTokenHistoryController;
 const queueService = __importStar(require("../services/queue.service.js"));
 const tokenService = __importStar(require("../services/token.service.js"));
+const AppError_js_1 = require("../utils/AppError.js");
 async function createTokenController(req, res, next) {
     try {
         const token = await tokenService.bookToken(req.body);
@@ -60,8 +61,10 @@ async function getTokenByIdController(req, res, next) {
 }
 async function completeTokenController(req, res, next) {
     try {
-        const clerkUserId = (0, auth_js_1.getAuthenticatedClerkUserId)(req);
-        const token = await queueService.completeToken(req.params.id, clerkUserId);
+        if (!req.staff) {
+            throw new AppError_js_1.AppError("Staff authentication required", 403, "STAFF_NOT_REGISTERED");
+        }
+        const token = await queueService.completeToken(req.params.id, req.staff);
         res.status(200).json({ success: true, data: token });
     }
     catch (err) {
@@ -70,9 +73,20 @@ async function completeTokenController(req, res, next) {
 }
 async function skipTokenController(req, res, next) {
     try {
-        const clerkUserId = (0, auth_js_1.getAuthenticatedClerkUserId)(req);
-        const token = await queueService.skipToken(req.params.id, clerkUserId);
+        if (!req.staff) {
+            throw new AppError_js_1.AppError("Staff authentication required", 403, "STAFF_NOT_REGISTERED");
+        }
+        const token = await queueService.skipToken(req.params.id, req.staff);
         res.status(200).json({ success: true, data: token });
+    }
+    catch (err) {
+        next(err);
+    }
+}
+async function getTokenHistoryController(req, res, next) {
+    try {
+        const history = await tokenService.getTokenHistory(req.params.id);
+        res.status(200).json({ success: true, data: history });
     }
     catch (err) {
         next(err);

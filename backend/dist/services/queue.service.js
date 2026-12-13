@@ -18,17 +18,15 @@ const QUEUE_TOKEN_SELECT = {
     calledAt: true,
     createdAt: true,
 };
-async function resolveStaffId(tx, clerkUserId) {
-    if (!clerkUserId) {
-        return null;
+function assertCounterAuthorization(actor, counter) {
+    if (actor.role !== "ADMIN" && counter.assignedStaffId !== actor.id) {
+        throw new AppError_js_1.AppError("You are not authorized to operate this counter", 403, "COUNTER_ACCESS_DENIED");
     }
-    const staff = await tx.staff.findUnique({
-        where: { clerkUserId },
-        select: { id: true },
-    });
-    return staff?.id ?? null;
+    if (!counter.isActive) {
+        throw new AppError_js_1.AppError("Cannot operate an inactive counter", 400, "COUNTER_INACTIVE");
+    }
 }
-async function callNextToken(counterId, clerkUserId, options) {
+async function callNextToken(counterId, actor, options) {
     const prisma = (0, database_js_1.getPrismaClient)();
     const queueDateStr = options?.queueDateOverride ?? (0, queueDate_js_1.getIndiaQueueDateString)();
     const queueDate = (0, queueDate_js_1.toQueueDateObject)(queueDateStr);
@@ -36,7 +34,7 @@ async function callNextToken(counterId, clerkUserId, options) {
         return await prisma.$transaction(async (tx) => {
             // Lock the counter row first to serialize concurrent Call Next requests per counter.
             const lockedCounters = await tx.$queryRaw `
-          SELECT "id", "name", "counterNumber", "serviceId", "averageServiceMinutes", "isActive"
+          SELECT "id", "name", "counterNumber", "serviceId", "assignedStaffId", "averageServiceMinutes", "isActive"
           FROM "Counter"
           WHERE "id" = ${counterId}
           FOR UPDATE
@@ -45,9 +43,7 @@ async function callNextToken(counterId, clerkUserId, options) {
             if (!counter) {
                 throw new AppError_js_1.AppError("Counter not found", 404, "COUNTER_NOT_FOUND");
             }
-            if (!counter.isActive) {
-                throw new AppError_js_1.AppError("Cannot call next token for an inactive counter", 400, "COUNTER_INACTIVE");
-            }
+            assertCounterAuthorization(actor, counter);
             const existingCalled = await tx.token.findFirst({
                 where: {
                     counterId,
@@ -87,13 +83,12 @@ async function callNextToken(counterId, clerkUserId, options) {
             if (updated.count !== 1) {
                 throw new AppError_js_1.AppError("Token state changed concurrently", 409, "CONCURRENT_MODIFICATION");
             }
-            const changedByStaffId = await resolveStaffId(tx, clerkUserId);
             await tx.tokenEvent.create({
                 data: {
                     tokenId: candidate.id,
                     previousStatus: "WAITING",
                     newStatus: "CALLED",
-                    changedByStaffId,
+                    changedByStaffId: actor.id,
                 },
             });
             const token = await tx.token.findUniqueOrThrow({
@@ -104,7 +99,7 @@ async function callNextToken(counterId, clerkUserId, options) {
                 ...token,
                 queueDate: (0, queueDate_js_1.formatQueueDate)(token.queueDate),
             };
-        }, { timeout: 10000 });
+        }, { maxWait: 10000, timeout: 15000 });
     }
     catch (err) {
         if (err instanceof client_1.Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
@@ -113,11 +108,11 @@ async function callNextToken(counterId, clerkUserId, options) {
         throw err;
     }
 }
-async function completeToken(tokenId, clerkUserId) {
+async function completeToken(tokenId, actor) {
     const prisma = (0, database_js_1.getPrismaClient)();
     return prisma.$transaction(async (tx) => {
         const lockedTokens = await tx.$queryRaw `
-        SELECT "id", "status"
+        SELECT "id", "status", "counterId"
         FROM "Token"
         WHERE "id" = ${tokenId}
         FOR UPDATE
@@ -126,6 +121,14 @@ async function completeToken(tokenId, clerkUserId) {
         if (!existing) {
             throw new AppError_js_1.AppError("Token not found", 404, "TOKEN_NOT_FOUND");
         }
+        const counter = await tx.counter.findUnique({
+            where: { id: existing.counterId },
+            select: { id: true, assignedStaffId: true, isActive: true },
+        });
+        if (!counter) {
+            throw new AppError_js_1.AppError("Counter not found", 404, "COUNTER_NOT_FOUND");
+        }
+        assertCounterAuthorization(actor, counter);
         if (existing.status !== "CALLED") {
             throw new AppError_js_1.AppError(`Cannot complete token with status ${existing.status}; only CALLED tokens can be completed`, 409, "INVALID_STATUS_TRANSITION");
         }
@@ -133,6 +136,7 @@ async function completeToken(tokenId, clerkUserId) {
         const updated = await tx.token.updateMany({
             where: {
                 id: tokenId,
+                counterId: counter.id,
                 status: "CALLED",
             },
             data: {
@@ -143,13 +147,12 @@ async function completeToken(tokenId, clerkUserId) {
         if (updated.count !== 1) {
             throw new AppError_js_1.AppError("Token state changed concurrently", 409, "INVALID_STATUS_TRANSITION");
         }
-        const changedByStaffId = await resolveStaffId(tx, clerkUserId);
         await tx.tokenEvent.create({
             data: {
                 tokenId,
                 previousStatus: "CALLED",
                 newStatus: "COMPLETED",
-                changedByStaffId,
+                changedByStaffId: actor.id,
             },
         });
         const token = await tx.token.findUniqueOrThrow({
@@ -160,13 +163,13 @@ async function completeToken(tokenId, clerkUserId) {
             ...token,
             queueDate: (0, queueDate_js_1.formatQueueDate)(token.queueDate),
         };
-    }, { timeout: 10000 });
+    }, { maxWait: 10000, timeout: 15000 });
 }
-async function skipToken(tokenId, clerkUserId) {
+async function skipToken(tokenId, actor) {
     const prisma = (0, database_js_1.getPrismaClient)();
     return prisma.$transaction(async (tx) => {
         const lockedTokens = await tx.$queryRaw `
-        SELECT "id", "status"
+        SELECT "id", "status", "counterId"
         FROM "Token"
         WHERE "id" = ${tokenId}
         FOR UPDATE
@@ -175,12 +178,21 @@ async function skipToken(tokenId, clerkUserId) {
         if (!existing) {
             throw new AppError_js_1.AppError("Token not found", 404, "TOKEN_NOT_FOUND");
         }
+        const counter = await tx.counter.findUnique({
+            where: { id: existing.counterId },
+            select: { id: true, assignedStaffId: true, isActive: true },
+        });
+        if (!counter) {
+            throw new AppError_js_1.AppError("Counter not found", 404, "COUNTER_NOT_FOUND");
+        }
+        assertCounterAuthorization(actor, counter);
         if (existing.status !== "CALLED") {
             throw new AppError_js_1.AppError(`Cannot skip token with status ${existing.status}; only CALLED tokens can be skipped`, 409, "INVALID_STATUS_TRANSITION");
         }
         const updated = await tx.token.updateMany({
             where: {
                 id: tokenId,
+                counterId: counter.id,
                 status: "CALLED",
             },
             data: {
@@ -190,13 +202,12 @@ async function skipToken(tokenId, clerkUserId) {
         if (updated.count !== 1) {
             throw new AppError_js_1.AppError("Token state changed concurrently", 409, "INVALID_STATUS_TRANSITION");
         }
-        const changedByStaffId = await resolveStaffId(tx, clerkUserId);
         await tx.tokenEvent.create({
             data: {
                 tokenId,
                 previousStatus: "CALLED",
                 newStatus: "SKIPPED",
-                changedByStaffId,
+                changedByStaffId: actor.id,
             },
         });
         const token = await tx.token.findUniqueOrThrow({
@@ -207,7 +218,7 @@ async function skipToken(tokenId, clerkUserId) {
             ...token,
             queueDate: (0, queueDate_js_1.formatQueueDate)(token.queueDate),
         };
-    }, { timeout: 10000 });
+    }, { maxWait: 10000, timeout: 15000 });
 }
 async function getCounterQueue(counterId, options) {
     const prisma = (0, database_js_1.getPrismaClient)();

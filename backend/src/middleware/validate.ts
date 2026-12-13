@@ -8,13 +8,13 @@ export interface RequestSchema {
 }
 
 export function validateRequest(schema: RequestSchema) {
-  return (req: Request, _res: Response, next: NextFunction): void => {
+  return (req: Request, res: Response, next: NextFunction): void => {
     try {
       if (schema.body) {
         req.body = schema.body.parse(req.body ?? {});
       }
       if (schema.query) {
-        schema.query.parse(req.query);
+        res.locals.validatedQuery = schema.query.parse(req.query);
       }
       if (schema.params) {
         req.params = schema.params.parse(req.params) as Request["params"];

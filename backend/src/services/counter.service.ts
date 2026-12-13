@@ -3,7 +3,24 @@ import { getPrismaClient } from "../config/database.js";
 import { AppError } from "../utils/AppError.js";
 import type { CreateCounterInput, UpdateCounterInput } from "../validators/counter.validator.js";
 
-const COUNTER_INCLUDE = {
+const PUBLIC_COUNTER_INCLUDE = {
+  service: {
+    select: {
+      id: true,
+      name: true,
+      estimatedServiceMinutes: true,
+      isActive: true,
+    },
+  },
+  assignedStaff: {
+    select: {
+      id: true,
+      name: true,
+    },
+  },
+} as const;
+
+const ADMIN_COUNTER_INCLUDE = {
   service: {
     select: {
       id: true,
@@ -70,7 +87,7 @@ export async function listActiveCounters() {
   const prisma = getPrismaClient();
   return prisma.counter.findMany({
     where: { isActive: true },
-    include: COUNTER_INCLUDE,
+    include: PUBLIC_COUNTER_INCLUDE,
     orderBy: { counterNumber: "asc" },
   });
 }
@@ -79,7 +96,7 @@ export async function getCounterById(id: string) {
   const prisma = getPrismaClient();
   const counter = await prisma.counter.findUnique({
     where: { id },
-    include: COUNTER_INCLUDE,
+    include: PUBLIC_COUNTER_INCLUDE,
   });
 
   if (!counter) {
@@ -102,7 +119,7 @@ export async function listCountersByService(serviceId: string) {
 
   return prisma.counter.findMany({
     where: { serviceId, isActive: true },
-    include: COUNTER_INCLUDE,
+    include: PUBLIC_COUNTER_INCLUDE,
     orderBy: { counterNumber: "asc" },
   });
 }
@@ -125,7 +142,7 @@ export async function createCounter(input: CreateCounterInput) {
       assignedStaffId: input.assignedStaffId ?? null,
       averageServiceMinutes: input.averageServiceMinutes ?? service.estimatedServiceMinutes,
     },
-    include: COUNTER_INCLUDE,
+    include: ADMIN_COUNTER_INCLUDE,
   });
 }
 
@@ -173,7 +190,7 @@ export async function updateCounter(id: string, input: UpdateCounterInput) {
           ? { averageServiceMinutes: input.averageServiceMinutes }
           : {}),
       },
-      include: COUNTER_INCLUDE,
+      include: ADMIN_COUNTER_INCLUDE,
     });
   });
 }
@@ -185,7 +202,7 @@ export async function updateCounterStatus(id: string, isActive: boolean) {
   return prisma.counter.update({
     where: { id },
     data: { isActive },
-    include: COUNTER_INCLUDE,
+    include: ADMIN_COUNTER_INCLUDE,
   });
 }
 
@@ -200,6 +217,6 @@ export async function assignCounterStaff(id: string, assignedStaffId: string | n
   return prisma.counter.update({
     where: { id },
     data: { assignedStaffId },
-    include: COUNTER_INCLUDE,
+    include: ADMIN_COUNTER_INCLUDE,
   });
 }

@@ -1,0 +1,13 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const express_1 = require("express");
+const staff_controller_js_1 = require("../controllers/staff.controller.js");
+const auth_js_1 = require("../middleware/auth.js");
+const validate_js_1 = require("../middleware/validate.js");
+const staff_validator_js_1 = require("../validators/staff.validator.js");
+const staffRouter = (0, express_1.Router)();
+staffRouter.get("/me", auth_js_1.requireStaff, staff_controller_js_1.getMyStaffProfileController);
+staffRouter.get("/", auth_js_1.requireStaff, auth_js_1.requireAdmin, staff_controller_js_1.listStaffController);
+staffRouter.post("/", auth_js_1.requireStaff, auth_js_1.requireAdmin, (0, validate_js_1.validateRequest)({ body: staff_validator_js_1.createStaffSchema }), staff_controller_js_1.createStaffController);
+staffRouter.patch("/:id", auth_js_1.requireStaff, auth_js_1.requireAdmin, (0, validate_js_1.validateRequest)({ params: staff_validator_js_1.staffIdParamSchema, body: staff_validator_js_1.updateStaffSchema }), staff_controller_js_1.updateStaffController);
+exports.default = staffRouter;

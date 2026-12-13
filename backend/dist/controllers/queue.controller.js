@@ -35,12 +35,14 @@ var __importStar = (this && this.__importStar) || (function () {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.callNextTokenController = callNextTokenController;
 exports.getCounterQueueController = getCounterQueueController;
-const auth_js_1 = require("../middleware/auth.js");
 const queueService = __importStar(require("../services/queue.service.js"));
+const AppError_js_1 = require("../utils/AppError.js");
 async function callNextTokenController(req, res, next) {
     try {
-        const clerkUserId = (0, auth_js_1.getAuthenticatedClerkUserId)(req);
-        const token = await queueService.callNextToken(req.params.counterId, clerkUserId);
+        if (!req.staff) {
+            throw new AppError_js_1.AppError("Staff authentication required", 403, "STAFF_NOT_REGISTERED");
+        }
+        const token = await queueService.callNextToken(req.params.counterId, req.staff);
         res.status(200).json({ success: true, data: token });
     }
     catch (err) {
