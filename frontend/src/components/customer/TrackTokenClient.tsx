@@ -25,6 +25,7 @@ import PublicShell from "@/components/layout/PublicShell";
 import { StatTile, StateNotice, StatusBadge, SurfaceCard } from "@/components/ui/QueuePrimitives";
 import { ApiError, IS_BACKEND_CONFIGURED } from "@/lib/api";
 import {
+  BUSINESS_TYPE_LABELS,
   mapBackendTokenStatus,
   type BackendCounterQueueDto,
   type BackendTokenDto,
@@ -403,6 +404,9 @@ function ApiTrackTokenView({
                       <StatusBadge variant={uiStatus} label={token.status} />
                     </div>
                     <p className="mt-1 text-xs text-white/60">
+                      {token.organization
+                        ? `${token.organization.name} (${BUSINESS_TYPE_LABELS[token.organization.businessType]}) · `
+                        : ""}
                       {token.service.name} · {token.counter.name} (#{token.counter.counterNumber}
                       ) · Queue Date {token.queueDate}
                     </p>
@@ -592,7 +596,11 @@ function ApiTrackTokenView({
                   </p>
                 </div>
                 <Link
-                  href="/queue"
+                  href={
+                    token.organization?.slug
+                      ? `/queue?org=${encodeURIComponent(token.organization.slug)}`
+                      : "/queue"
+                  }
                   className="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-300 hover:text-indigo-200"
                 >
                   Open Public Queue Board <ArrowRight size={13} />

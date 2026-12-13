@@ -2,33 +2,108 @@ import type { QueueToken, ServiceCategory, ServiceCounter, TokenStatus } from "@
 
 export type BackendTokenStatus = "WAITING" | "CALLED" | "COMPLETED" | "SKIPPED";
 export type BackendStaffRole = "ADMIN" | "STAFF";
+export type BackendBusinessType =
+  | "HOSPITAL"
+  | "CLINIC"
+  | "SALON"
+  | "PARLOUR"
+  | "BANK"
+  | "GOVERNMENT"
+  | "OTHER";
+
+export const BUSINESS_TYPE_OPTIONS: {
+  value: BackendBusinessType;
+  label: string;
+  hint: string;
+}[] = [
+  { value: "CLINIC", label: "Clinic", hint: "OPD consultations, dental & diagnostics" },
+  { value: "HOSPITAL", label: "Hospital", hint: "Multi-department triage, billing & pharmacy" },
+  { value: "SALON", label: "Salon", hint: "Hair styling, grooming & chair appointments" },
+  { value: "PARLOUR", label: "Parlour", hint: "Beauty, skincare & spa desks" },
+  { value: "BANK", label: "Bank", hint: "Teller, account services & KYC counters" },
+  { value: "GOVERNMENT", label: "Government Service Center", hint: "Citizen desks & verification" },
+  { value: "OTHER", label: "Other Service Business", hint: "Custom multi-counter service center" },
+];
+
+export const BUSINESS_TYPE_LABELS: Record<BackendBusinessType, string> = {
+  HOSPITAL: "Hospital",
+  CLINIC: "Clinic",
+  SALON: "Salon",
+  PARLOUR: "Parlour",
+  BANK: "Bank",
+  GOVERNMENT: "Government Service Center",
+  OTHER: "Service Business",
+};
+
+export interface BackendOrganizationSummaryDto {
+  id: string;
+  name: string;
+  slug: string;
+  businessType: BackendBusinessType;
+  address: string | null;
+  isActive: boolean;
+  createdAt?: string;
+  _count?: {
+    services: number;
+    counters: number;
+  };
+}
+
+export interface BackendOrganizationProfileDto extends BackendOrganizationSummaryDto {
+  ownerName: string;
+  businessEmail: string;
+  contactPhone: string;
+  updatedAt?: string;
+}
 
 export interface BackendStaffProfileDto {
   id: string;
-  clerkUserId: string;
+  organizationId: string;
+  clerkUserId: string | null;
   name: string;
   email: string;
   role: BackendStaffRole;
   isActive: boolean;
   createdAt?: string;
   updatedAt?: string;
+  organization?: {
+    id: string;
+    name: string;
+    slug: string;
+    businessType: BackendBusinessType;
+    isActive: boolean;
+  };
 }
 
 export interface BackendServiceDto {
   id: string;
+  organizationId?: string;
   name: string;
   description: string | null;
   estimatedServiceMinutes: number;
   isActive: boolean;
+  organization?: {
+    id: string;
+    name: string;
+    slug: string;
+    businessType: BackendBusinessType;
+  };
 }
 
 export interface BackendCounterDto {
   id: string;
+  organizationId?: string;
   name: string;
   counterNumber: number;
   serviceId: string;
   averageServiceMinutes: number;
   isActive: boolean;
+  organization?: {
+    id: string;
+    name: string;
+    slug: string;
+    businessType: BackendBusinessType;
+  };
   service?: {
     id: string;
     name: string;
@@ -38,14 +113,15 @@ export interface BackendCounterDto {
   assignedStaff?: {
     id: string;
     name: string;
-    email: string;
-    role: string;
-    isActive: boolean;
+    email?: string;
+    role?: string;
+    isActive?: boolean;
   } | null;
 }
 
 export interface BackendTokenDto {
   id: string;
+  organizationId?: string;
   tokenNumber: number;
   displayToken: string;
   customerName: string;
@@ -54,6 +130,12 @@ export interface BackendTokenDto {
   calledAt?: string | null;
   completedAt?: string | null;
   createdAt: string;
+  organization?: {
+    id: string;
+    name: string;
+    slug: string;
+    businessType: BackendBusinessType;
+  };
   service: {
     id: string;
     name: string;
@@ -83,10 +165,17 @@ export interface BackendCounterQueueDto {
   queueDate: string;
   counter: {
     id: string;
+    organizationId?: string;
     name: string;
     counterNumber: number;
     averageServiceMinutes: number;
     isActive: boolean;
+    organization?: {
+      id: string;
+      name: string;
+      slug: string;
+      businessType: BackendBusinessType;
+    };
     service: {
       id: string;
       name: string;
@@ -99,6 +188,7 @@ export interface BackendCounterQueueDto {
 }
 
 export interface BackendDashboardOverviewDto {
+  organizationId?: string;
   dateRange: {
     from: string;
     to: string;
@@ -136,6 +226,7 @@ export interface BackendDashboardCounterSnapshotDto {
 export type BackendDashboardCounterDto = BackendDashboardCounterSnapshotDto;
 
 export interface BackendDashboardCountersDto {
+  organizationId?: string;
   dateRange: {
     from: string;
     to: string;

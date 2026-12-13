@@ -33,7 +33,7 @@ export default function SignUpPage() {
         <>
           <Suspense fallback={<SignUpFallback />}>
             <SignUp
-              fallbackRedirectUrl="/dashboard"
+              fallbackRedirectUrl="/register-organization"
               signInUrl="/sign-in"
               appearance={{ theme: dark, ...clerkAppearance }}
             />

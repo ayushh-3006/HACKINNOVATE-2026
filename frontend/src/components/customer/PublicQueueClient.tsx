@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
+  Building2,
   CheckCircle2,
   Clock,
   MonitorCheck,
@@ -18,20 +19,91 @@ import {
 } from "lucide-react";
 import PublicShell from "@/components/layout/PublicShell";
 import { StateNotice, StatusBadge, SurfaceCard } from "@/components/ui/QueuePrimitives";
+import { IS_BACKEND_CONFIGURED } from "@/lib/api";
+import {
+  BUSINESS_TYPE_LABELS,
+  type BackendOrganizationSummaryDto,
+} from "@/lib/backend-types";
 import {
   refreshLiveQueue,
+  setLiveQueueOrganizationScope,
   stepSimulatedQueue,
   toggleSimulation,
   useLiveQueueSnapshot,
 } from "@/lib/live-queue-service";
+import { fetchPublicOrganizations } from "@/lib/organization-service";
 import { ORGANIZATION_INFO, SERVICES } from "@/lib/queue-mock";
 
 export default function PublicQueueClient() {
   const router = useRouter();
   const snapshot = useLiveQueueSnapshot();
+  const [organizations, setOrganizations] = useState<BackendOrganizationSummaryDto[]>([]);
+  const [orgsLoaded, setOrgsLoaded] = useState(!IS_BACKEND_CONFIGURED);
+  const [orgsError, setOrgsError] = useState<string | null>(null);
+  const [selectedOrgId, setSelectedOrgId] = useState<string>("");
   const [selectedService, setSelectedService] = useState<string>("all");
   const [selectedCounter, setSelectedCounter] = useState<string>("all");
   const [quickTokenInput, setQuickTokenInput] = useState("");
+
+  useEffect(() => {
+    if (!IS_BACKEND_CONFIGURED) return;
+    let cancelled = false;
+    const controller = new AbortController();
+
+    async function loadOrgs() {
+      try {
+        const list = await fetchPublicOrganizations(undefined, controller.signal);
+        if (cancelled) return;
+        setOrganizations(list);
+        setOrgsError(null);
+
+        const params =
+          typeof window !== "undefined"
+            ? new URLSearchParams(window.location.search)
+            : null;
+        const orgSlugParam = params?.get("org")?.trim().toLowerCase();
+        const orgIdParam = params?.get("organizationId")?.trim();
+
+        const matched =
+          list.find(
+            (o) =>
+              (orgIdParam && o.id === orgIdParam) ||
+              (orgSlugParam && o.slug === orgSlugParam)
+          ) ??
+          list[0] ??
+          null;
+
+        const targetOrgId = matched?.id ?? "";
+        setSelectedOrgId(targetOrgId);
+        setLiveQueueOrganizationScope(targetOrgId || null);
+      } catch (err: unknown) {
+        if (cancelled || (err instanceof DOMException && err.name === "AbortError")) return;
+        setOrgsError(
+          err instanceof Error ? err.message : "Could not load organizations."
+        );
+      } finally {
+        if (!cancelled) setOrgsLoaded(true);
+      }
+    }
+
+    void loadOrgs();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, []);
+
+  const selectedOrg = useMemo(
+    () => organizations.find((o) => o.id === selectedOrgId) ?? null,
+    [organizations, selectedOrgId]
+  );
+
+  function handleSelectOrg(orgId: string) {
+    setSelectedOrgId(orgId);
+    setSelectedService("all");
+    setSelectedCounter("all");
+    setLiveQueueOrganizationScope(orgId || null);
+  }
 
   const availableServices = useMemo(() => {
     if (snapshot.dataSource === "simulated") {
@@ -114,15 +186,41 @@ export default function PublicQueueClient() {
               </span>
             </div>
             <h1 className="mt-3 text-2xl font-semibold tracking-tight text-white sm:text-4xl">
-              {ORGANIZATION_INFO.name} — Now Serving
+              {selectedOrg
+                ? `${selectedOrg.name} — Now Serving`
+                : snapshot.dataSource === "api"
+                  ? "Live Queue Display"
+                  : `${ORGANIZATION_INFO.name} — Now Serving`}
             </h1>
             <p className="mt-1 text-sm text-white/65">
-              {snapshot.queueDate ? `IST Date: ${snapshot.queueDate}` : ORGANIZATION_INFO.branch} ·
+              {selectedOrg
+                ? `${BUSINESS_TYPE_LABELS[selectedOrg.businessType]}${selectedOrg.address ? ` · ${selectedOrg.address}` : ""}`
+                : snapshot.dataSource === "simulated"
+                  ? ORGANIZATION_INFO.branch
+                  : "Organization-scoped real-time queue display"}{" "}
+              · {snapshot.queueDate ? `IST Date: ${snapshot.queueDate} · ` : ""}
               Updated {snapshot.lastUpdatedLabel}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {snapshot.dataSource === "api" && organizations.length > 0 && (
+              <label className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-[#0e0e12] px-3 py-1.5 text-xs text-white/80">
+                <Building2 size={13} className="shrink-0 text-indigo-300" />
+                <select
+                  aria-label="Select organization"
+                  value={selectedOrgId}
+                  onChange={(e) => handleSelectOrg(e.target.value)}
+                  className="bg-transparent text-xs font-medium text-white focus:outline-none"
+                >
+                  {organizations.map((org) => (
+                    <option key={org.id} value={org.id} className="bg-[#0e0e12] text-white">
+                      {org.name} ({BUSINESS_TYPE_LABELS[org.businessType]})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {snapshot.dataSource === "simulated" && (
               <>
                 <button
@@ -162,7 +260,7 @@ export default function PublicQueueClient() {
               {snapshot.isLoading || snapshot.isRefreshing ? "Syncing..." : "Refresh"}
             </button>
             <Link
-              href="/book"
+              href={selectedOrg ? `/book?org=${encodeURIComponent(selectedOrg.slug)}` : "/book"}
               className="inline-flex items-center gap-1.5 rounded-xl bg-white px-4 py-2 text-xs font-semibold text-[#050505] transition hover:bg-white/90"
             >
               <Ticket size={13} /> Get Digital Token
@@ -170,11 +268,11 @@ export default function PublicQueueClient() {
           </div>
         </div>
 
-        {snapshot.error && (
+        {(snapshot.error || orgsError) && (
           <StateNotice
             kind="error"
             title="Live display connection error"
-            message={snapshot.error}
+            message={snapshot.error ?? orgsError ?? "Connection failed."}
             action={
               <button
                 type="button"
@@ -187,11 +285,25 @@ export default function PublicQueueClient() {
           />
         )}
 
-        {snapshot.isLoading ? (
+        {!orgsLoaded || snapshot.isLoading ? (
           <StateNotice
             kind="loading"
             title="Syncing live reception display"
             message="Loading currently serving tokens, active counter boards, and waiting lines..."
+          />
+        ) : snapshot.dataSource === "api" && organizations.length === 0 ? (
+          <StateNotice
+            kind="empty"
+            title="No organizations registered yet"
+            message="Organizations that register on QueueFlow will appear here with their live counter boards."
+            action={
+              <Link
+                href="/register-organization"
+                className="rounded-xl bg-white px-4 py-2 text-xs font-semibold text-[#050505]"
+              >
+                Register an Organization
+              </Link>
+            }
           />
         ) : snapshot.counters.length === 0 ? (
           <StateNotice
@@ -513,7 +625,7 @@ export default function PublicQueueClient() {
 
                   <div className="border-t border-white/10 pt-4">
                     <Link
-                      href="/book"
+                      href={selectedOrg ? `/book?org=${encodeURIComponent(selectedOrg.slug)}` : "/book"}
                       className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-white/10"
                     >
                       <Ticket size={14} className="text-indigo-300" /> Book a New Token

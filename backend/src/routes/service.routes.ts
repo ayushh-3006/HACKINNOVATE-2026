@@ -8,10 +8,12 @@ import {
   updateServiceStatusController,
 } from "../controllers/service.controller.js";
 import { requireAdmin, requireStaff } from "../middleware/auth.js";
+import { createRateLimiter } from "../middleware/rateLimit.js";
 import { validateRequest } from "../middleware/validate.js";
 import { serviceIdForCountersParamSchema } from "../validators/counter.validator.js";
 import {
   createServiceSchema,
+  organizationFilterQuerySchema,
   serviceIdParamSchema,
   updateServiceSchema,
   updateServiceStatusSchema,
@@ -19,15 +21,32 @@ import {
 
 const serviceRouter = Router();
 
-serviceRouter.get("/", listServicesController);
+const publicServiceReadRateLimiter = createRateLimiter({
+  keyPrefix: "service-read",
+  windowMs: 60 * 1000,
+  maxRequests: 180,
+  message: "Too many service lookup requests right now. Please wait a moment and try again.",
+});
+
+serviceRouter.get(
+  "/",
+  publicServiceReadRateLimiter,
+  validateRequest({ query: organizationFilterQuerySchema }),
+  listServicesController
+);
 serviceRouter.get(
   "/:serviceId/counters",
-  validateRequest({ params: serviceIdForCountersParamSchema }),
+  publicServiceReadRateLimiter,
+  validateRequest({
+    params: serviceIdForCountersParamSchema,
+    query: organizationFilterQuerySchema,
+  }),
   listServiceCountersController
 );
 serviceRouter.get(
   "/:id",
-  validateRequest({ params: serviceIdParamSchema }),
+  publicServiceReadRateLimiter,
+  validateRequest({ params: serviceIdParamSchema, query: organizationFilterQuerySchema }),
   getServiceByIdController
 );
 

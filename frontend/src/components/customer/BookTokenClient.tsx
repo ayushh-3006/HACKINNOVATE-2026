@@ -25,6 +25,10 @@ import {
 import PublicShell from "@/components/layout/PublicShell";
 import { StateNotice, StatusBadge, SurfaceCard } from "@/components/ui/QueuePrimitives";
 import {
+  BUSINESS_TYPE_LABELS,
+  type BackendOrganizationSummaryDto,
+} from "@/lib/backend-types";
+import {
   fetchBookingOptions,
   fetchServiceCounters,
   submitBooking,
@@ -44,6 +48,12 @@ interface FieldErrors {
 
 const INDIAN_PHONE_REGEX = /^(?:\+91|91|0)?[6-9]\d{9}$/;
 
+function maskPhoneNumber(phone: string): string {
+  const trimmed = phone.trim();
+  if (trimmed.length <= 4) return "••••";
+  return `${"•".repeat(Math.max(4, trimmed.length - 4))}${trimmed.slice(-4)}`;
+}
+
 const STEP_LABELS: { step: BookingStep; title: string }[] = [
   { step: 1, title: "Select Service" },
   { step: 2, title: "Select Counter" },
@@ -61,6 +71,8 @@ function getServiceIcon(serviceName: string) {
 
 export default function BookTokenClient() {
   const [options, setOptions] = useState<BookingOptionsData | null>(null);
+  const [selectedOrgId, setSelectedOrgId] = useState<string>("");
+  const [orgSearch, setOrgSearch] = useState("");
   const [optionsLoading, setOptionsLoading] = useState(true);
   const [optionsError, setOptionsError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -91,17 +103,30 @@ export default function BookTokenClient() {
 
     async function load() {
       try {
-        const data = await fetchBookingOptions();
+        const urlParams =
+          !selectedOrgId && typeof window !== "undefined"
+            ? new URLSearchParams(window.location.search)
+            : null;
+        const orgIdParam = urlParams?.get("organizationId")?.trim();
+        const orgSlugParam = urlParams?.get("org")?.trim();
+
+        const data = await fetchBookingOptions({
+          organizationId: (selectedOrgId || orgIdParam) || undefined,
+          orgSlug: !(selectedOrgId || orgIdParam) ? orgSlugParam : undefined,
+        });
         if (cancelled) return;
         setOptions(data);
+        if (data.selectedOrganization && data.selectedOrganization.id !== selectedOrgId) {
+          setSelectedOrgId(data.selectedOrganization.id);
+        }
 
         const defaultService = data.services[0]?.id ?? "";
-        setSelectedServiceId((prev) => prev || defaultService);
+        setSelectedServiceId(defaultService);
 
         const firstActiveCounter =
           data.counters.find((c) => c.status === "active" && c.serviceId === defaultService) ??
           data.counters.find((c) => c.status === "active");
-        setSelectedCounterId((prev) => prev || firstActiveCounter?.id || "");
+        setSelectedCounterId(firstActiveCounter?.id || "");
         setServiceCounters(
           data.counters.filter((c) => !defaultService || c.serviceId === defaultService)
         );
@@ -125,7 +150,24 @@ export default function BookTokenClient() {
     return () => {
       cancelled = true;
     };
-  }, [reloadKey]);
+  }, [reloadKey, selectedOrgId]);
+
+  const organizations: BackendOrganizationSummaryDto[] = useMemo(
+    () => options?.organizations ?? [],
+    [options]
+  );
+  const selectedOrganization = options?.selectedOrganization ?? null;
+  const filteredOrganizations = useMemo(() => {
+    const q = orgSearch.trim().toLowerCase();
+    if (!q) return organizations;
+    return organizations.filter(
+      (org) =>
+        org.name.toLowerCase().includes(q) ||
+        org.slug.toLowerCase().includes(q) ||
+        BUSINESS_TYPE_LABELS[org.businessType].toLowerCase().includes(q) ||
+        (org.address ?? "").toLowerCase().includes(q)
+    );
+  }, [organizations, orgSearch]);
 
   const services = useMemo(() => options?.services ?? [], [options]);
   const counters = useMemo(
@@ -158,7 +200,7 @@ export default function BookTokenClient() {
     setCountersLoading(true);
     setCountersError(null);
     try {
-      const result = await fetchServiceCounters(serviceId);
+      const result = await fetchServiceCounters(serviceId, selectedOrganization?.id);
       setServiceCounters(result.counters);
       const firstActive = result.counters.find((c) => c.status === "active");
       setSelectedCounterId(firstActive?.id ?? "");
@@ -248,6 +290,7 @@ export default function BookTokenClient() {
 
     try {
       const result = await submitBooking({
+        organizationId: selectedOrganization?.id,
         serviceId: selectedService.id,
         counterId: selectedCounter.id,
         fullName: fullName.trim(),
@@ -301,6 +344,17 @@ export default function BookTokenClient() {
     setCopiedLink(false);
   }
 
+  function handleSelectOrganization(orgId: string) {
+    if (orgId === selectedOrgId) return;
+    setOptionsLoading(true);
+    setSubmitError(null);
+    setStep(1);
+    setSelectedServiceId("");
+    setSelectedCounterId("");
+    setServiceCounters([]);
+    setSelectedOrgId(orgId);
+  }
+
   return (
     <PublicShell active="book">
       <div className="space-y-6">
@@ -313,18 +367,83 @@ export default function BookTokenClient() {
               Generate Your Digital Queue Token
             </h1>
             <p className="mt-1.5 max-w-2xl text-sm text-white/65">
-              {isLiveApi
-                ? "Select an active service and available counter to receive your live digital queue token."
-                : `${ORGANIZATION_INFO.name} · ${ORGANIZATION_INFO.branch}. Follow the steps below to pick your service, choose a counter, and receive your live tracking token.`}
+              {selectedOrganization
+                ? `${selectedOrganization.name} (${BUSINESS_TYPE_LABELS[selectedOrganization.businessType]})${selectedOrganization.address ? ` · ${selectedOrganization.address}` : ""}`
+                : isLiveApi
+                  ? "Select an organization, pick an active service and counter, and receive your live digital queue token."
+                  : `${ORGANIZATION_INFO.name} · ${ORGANIZATION_INFO.branch}. Follow the steps below to pick your service, choose a counter, and receive your live tracking token.`}
             </p>
           </div>
           <Link
-            href="/queue"
+            href={
+              selectedOrganization
+                ? `/queue?org=${encodeURIComponent(selectedOrganization.slug)}`
+                : "/queue"
+            }
             className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2 text-xs font-medium text-white/85 transition hover:bg-white/10"
           >
             <Tv size={14} className="text-emerald-300" /> Live Queue Board
           </Link>
         </div>
+
+        {/* Organization selector in live API mode */}
+        {isLiveApi && organizations.length > 0 && step === 1 && (
+          <SurfaceCard>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="text-sm font-semibold text-white">
+                  Choose Clinic, Hospital, or Service Center
+                </h2>
+                <p className="mt-0.5 text-xs text-white/55">
+                  Booking is strictly isolated to the selected organization.
+                </p>
+              </div>
+              {organizations.length > 3 && (
+                <input
+                  type="text"
+                  value={orgSearch}
+                  onChange={(e) => setOrgSearch(e.target.value)}
+                  placeholder="Search organizations..."
+                  aria-label="Search organizations"
+                  className="h-9 w-full rounded-xl border border-white/12 bg-[#15151b] px-3 text-xs text-white placeholder:text-white/35 sm:w-60 focus:border-indigo-400 focus:outline-none"
+                />
+              )}
+            </div>
+
+            <div className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {filteredOrganizations.map((org) => {
+                const active = org.id === selectedOrganization?.id;
+                return (
+                  <button
+                    key={org.id}
+                    type="button"
+                    onClick={() => handleSelectOrganization(org.id)}
+                    className={`rounded-xl border p-3 text-left transition ${
+                      active
+                        ? "border-indigo-400 bg-indigo-500/15"
+                        : "border-white/10 bg-[#15151b] hover:border-white/25"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-xs font-semibold text-white">{org.name}</span>
+                      <span className="shrink-0 rounded-full border border-white/15 bg-white/[0.05] px-2 py-0.5 text-[10px] font-medium text-indigo-200">
+                        {BUSINESS_TYPE_LABELS[org.businessType]}
+                      </span>
+                    </div>
+                    <div className="mt-1 truncate text-[11px] text-white/55">
+                      {org.address || `/${org.slug}`}
+                    </div>
+                    {org._count && (
+                      <div className="mt-1.5 text-[10px] text-white/45">
+                        {org._count.services} services · {org._count.counters} counters
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </SurfaceCard>
+        )}
 
         {/* 4-step indicator */}
         <nav aria-label="Booking progress" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -383,6 +502,20 @@ export default function BookTokenClient() {
               >
                 <RefreshCw size={13} /> Retry
               </button>
+            }
+          />
+        ) : isLiveApi && organizations.length === 0 ? (
+          <StateNotice
+            kind="empty"
+            title="No organizations are registered yet"
+            message="Business owners can register their clinic, hospital, salon, or service center to begin issuing digital tokens."
+            action={
+              <Link
+                href="/register-organization"
+                className="rounded-xl bg-white px-4 py-2 text-xs font-semibold text-[#050505]"
+              >
+                Register an Organization
+              </Link>
             }
           />
         ) : services.length === 0 ? (
@@ -910,6 +1043,14 @@ export default function BookTokenClient() {
                     Booking Summary
                   </div>
                   <div className="space-y-3 text-xs">
+                    {selectedOrganization && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-white/55">Organization</span>
+                        <span className="font-semibold text-white">
+                          {selectedOrganization.name}
+                        </span>
+                      </div>
+                    )}
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-white/55">Service</span>
                       <span className="font-semibold text-white">{selectedService?.name}</span>
@@ -954,9 +1095,10 @@ export default function BookTokenClient() {
                       <StatusBadge variant="waiting" label={confirmation.bookingStatus} />
                     </div>
                     <p className="text-sm text-white/75">
+                      {confirmation.organizationName ? `${confirmation.organizationName} · ` : ""}
                       Issued for <strong className="text-white">{confirmation.fullName}</strong> (
-                      {confirmation.mobileNumber}) · {confirmation.counterName} ({confirmation.desk}
-                      )
+                      {maskPhoneNumber(confirmation.mobileNumber)}) · {confirmation.counterName} (
+                      {confirmation.desk})
                     </p>
                     {confirmation.backendTokenId && (
                       <p className="font-mono text-[11px] text-white/55">
@@ -1029,7 +1171,11 @@ export default function BookTokenClient() {
                     Track Token Now <ArrowRight size={14} />
                   </Link>
                   <Link
-                    href="/queue"
+                    href={
+                      confirmation.organizationSlug
+                        ? `/queue?org=${encodeURIComponent(confirmation.organizationSlug)}`
+                        : "/queue"
+                    }
                     className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2.5 text-xs font-medium text-white/85 transition hover:bg-white/10"
                   >
                     View Public Queue Board
